@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShowScript",
+  "description": "Representa una versión del guion del espectáculo.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único de la versión del guion."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Nombre del espectáculo."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identificador de la versión del guion."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora de creación de la versión."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "version",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

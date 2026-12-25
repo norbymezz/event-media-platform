@@ -6,7 +6,7 @@
   "properties": {
     "id": {
       "type": "string",
-      "minLength": 1,
+      "format": "uuid",
       "description": "Identificador único del archivo físico."
     },
     "provenance": {
@@ -14,11 +14,16 @@
       "minLength": 1,
       "description": "Procedencia registrada al incorporar el archivo."
     },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora de incorporación del archivo."
+    },
     "derived_from": {
       "type": "array",
       "items": {
         "type": "string",
-        "minLength": 1
+        "format": "uuid"
       },
       "uniqueItems": true,
       "description": "Identificadores de los activos de origen, si el archivo es derivado."
@@ -26,7 +31,8 @@
   },
   "required": [
     "id",
-    "provenance"
+    "provenance",
+    "created_at"
   ],
   "additionalProperties": false
 }

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Function",
+  "description": "Representa una realización concreta del espectáculo.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único de la función."
+    },
+    "show_script_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Versión del guion utilizada en esta función."
+    },
+    "scheduled_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora programadas para el inicio."
+    },
+    "started_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Fecha y hora efectivas de inicio."
+    },
+    "ended_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Fecha y hora efectivas de finalización."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora de creación del registro."
+    }
+  },
+  "required": [
+    "id",
+    "show_script_id",
+    "scheduled_at",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

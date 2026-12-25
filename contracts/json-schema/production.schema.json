@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Production",
+  "description": "Representa una producción audiovisual asociada a una función.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único de la producción."
+    },
+    "function_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador de la función a la que pertenece la producción."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora de creación del registro de producción."
+    }
+  },
+  "required": [
+    "id",
+    "function_id",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShowScriptSegment",
+  "description": "Representa un componente previsto de una versión del guion.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del segmento."
+    },
+    "show_script_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador de la versión del guion a la que pertenece."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Nombre del segmento."
+    },
+    "segment_type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tipo de segmento, por ejemplo canción, número, discurso o transición."
+    },
+    "sequence_order": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Posición del segmento dentro del guion."
+    },
+    "estimated_duration_seconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Duración estimada del segmento en segundos."
+    }
+  },
+  "required": [
+    "id",
+    "show_script_id",
+    "name",
+    "segment_type",
+    "sequence_order",
+    "estimated_duration_seconds"
+  ],
+  "additionalProperties": false
+}

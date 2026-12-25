@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Participation",
+  "description": "Representa la participación individual de una persona en una función.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único de la participación."
+    },
+    "function_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador de la función en la que participa la persona."
+    },
+    "table_reference": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "Identificación de la mesa desde la que se inicia la participación."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora de inicio de la participación."
+    }
+  },
+  "required": [
+    "id",
+    "function_id",
+    "created_at"
+  ],
+  "additionalProperties": false
+}

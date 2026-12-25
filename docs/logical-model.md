@@ -1,0 +1,186 @@
+# Modelo lógico del dominio
+
+## 1. Convenciones
+
+- Los identificadores primarios utilizan UUID.
+- Los nombres de atributos utilizan `snake_case`.
+- Las fechas y horas se representan mediante timestamps ISO 8601 con zona horaria.
+- Las relaciones se expresan mediante identificadores.
+- Los atributos obligatorios y las restricciones se especifican por entidad.
+- Este modelo es independiente de la tecnología de persistencia.
+
+## 2. Entidades
+
+### 2.1 SHOW_SCRIPT
+
+Representa una versión del guion del espectáculo.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `name` | String | Sí | No vacío |
+| `version` | String | Sí | No vacío |
+| `created_at` | Timestamp | Sí | Fecha de creación |
+
+**Restricciones:**
+- La combinación `name` + `version` es única.
+- Cada modificación estructural del guion genera una nueva versión.
+
+### 2.2 SHOW_SCRIPT_SEGMENT
+
+Representa un componente previsto del guion.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `show_script_id` | UUID | Sí | FK a SHOW_SCRIPT |
+| `name` | String | Sí | No vacío |
+| `segment_type` | String | Sí | Tipo de segmento |
+| `sequence_order` | Integer | Sí | Posición dentro del guion |
+| `estimated_duration_seconds` | Number | Sí | Mayor que cero |
+
+**Restricciones:**
+- Cada segmento pertenece a un único guion.
+- `sequence_order` determina el orden previsto.
+- El orden no puede repetirse dentro de un mismo guion.
+- La duración estimada es obligatoria para todos los segmentos.
+
+### 2.3 FUNCTION
+
+Representa una realización concreta del espectáculo.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `show_script_id` | UUID | Sí | FK a SHOW_SCRIPT |
+| `scheduled_at` | Timestamp | Sí | Inicio programado |
+| `started_at` | Timestamp | No | Inicio efectivo |
+| `ended_at` | Timestamp | No | Finalización efectiva |
+| `created_at` | Timestamp | Sí | Fecha de creación |
+
+**Restricciones:**
+- Cada función utiliza una versión determinada del guion.
+- `started_at` y `ended_at` representan momentos efectivos, no estimaciones.
+- `ended_at` no puede ser anterior a `started_at`.
+
+### 2.4 FUNCTION_SEGMENT
+
+Registra el seguimiento de los segmentos previstos durante una función.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `function_id` | UUID | Sí | FK a FUNCTION |
+| `show_script_segment_id` | UUID | Sí | FK a SHOW_SCRIPT_SEGMENT |
+| `is_completed` | Boolean | Sí | Valor inicial: false |
+| `completed_at` | Timestamp nullable | Sí | Fecha y hora de confirmación; null mientras no esté completado |
+
+**Restricciones:**
+- Cada registro corresponde a un segmento previsto de la función.
+- El segmento referenciado debe pertenecer al guion utilizado por la función.
+- La combinación `function_id` + `show_script_segment_id` es única.
+- Cuando `is_completed` es true, `completed_at` debe estar informado.
+- Cuando `is_completed` es false, `completed_at` debe ser nulo.
+- Cuando se confirma la finalización, la plataforma registra automáticamente la fecha y hora.
+
+### 2.5 PARTICIPATION
+
+Representa la participación individual de una persona en una función.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `function_id` | UUID | Sí | FK a FUNCTION |
+| `table_reference` | String | No | Identificación de mesa |
+| `created_at` | Timestamp | Sí | Inicio de participación |
+
+**Restricciones:**
+- Cada participación pertenece a una función.
+- En el alcance inicial representa a una persona.
+
+### 2.6 AUTHORIZATION
+
+Registra los permisos otorgados o denegados por una participación.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `participation_id` | UUID | Sí | FK a PARTICIPATION |
+| `purpose` | String | Sí | Finalidad para la que se registra el consentimiento |
+| `granted` | Boolean | Sí | Resultado del consentimiento |
+| `recorded_at` | Timestamp | Sí | Fecha y hora del registro |
+
+**Restricciones:**
+- Cada autorización pertenece a una participación.
+- Las autorizaciones se evalúan según la finalidad de uso.
+- La entrega individual y la publicación pública son finalidades independientes.
+- `granted` permite registrar tanto decisiones afirmativas como negativas.
+
+### 2.7 MEDIA_ASSET
+
+Representa un archivo audiovisual físico.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `provenance` | String | Sí | Procedencia del archivo |
+| `created_at` | Timestamp | Sí | Fecha de incorporación |
+
+**Relaciones:**
+- Puede estar asociado a una FUNCTION como medio recibido.
+- Puede estar asociado a una PARTICIPATION como medio aportado.
+- Puede ser utilizado o generado por una PRODUCTION.
+- Puede derivar de uno o varios MEDIA_ASSET.
+- La relación recursiva de derivación se representa mediante `derived_from`, una colección de identificadores de otros activos.
+
+**Restricciones:**
+- Cada archivo físico tiene identidad propia.
+- Las referencias de derivación deben apuntar a activos existentes.
+- Un activo no puede derivar de sí mismo.
+- Las asociaciones con funciones, participaciones y producciones deberán permitir representar sus respectivas cardinalidades sin limitar artificialmente la reutilización de un activo.
+
+### 2.8 PRODUCTION
+
+Representa una producción audiovisual asociada a una función.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `function_id` | UUID | Sí | FK a FUNCTION |
+| `created_at` | Timestamp | Sí | Fecha de creación |
+
+**Relaciones:**
+- Utiliza uno o varios MEDIA_ASSET como entradas.
+- Genera uno o varios MEDIA_ASSET como resultados.
+
+La relación con los medios deberá permitir incorporar posteriormente el rol de cada archivo y los parámetros de composición.
+
+## 3. Relaciones principales
+
+| Origen | Destino | Cardinalidad |
+|---|---|---|
+| SHOW_SCRIPT | SHOW_SCRIPT_SEGMENT | 1:N |
+| SHOW_SCRIPT | FUNCTION | 1:N |
+| FUNCTION | FUNCTION_SEGMENT | 1:N |
+| SHOW_SCRIPT_SEGMENT | FUNCTION_SEGMENT | 1:N |
+| FUNCTION | PARTICIPATION | 1:N |
+| PARTICIPATION | AUTHORIZATION | 1:N |
+| FUNCTION | MEDIA_ASSET | N:M |
+| PARTICIPATION | MEDIA_ASSET | N:M |
+| FUNCTION | PRODUCTION | 1:N |
+| PRODUCTION | MEDIA_ASSET (entrada) | N:M |
+| PRODUCTION | MEDIA_ASSET (resultado) | 1:N |
+| MEDIA_ASSET | MEDIA_ASSET (derivación) | N:M |
+
+## 4. Aspectos pendientes
+
+No se definen todavía:
+
+- Modelo físico de almacenamiento.
+- Entidades asociativas para representar las relaciones entre medios y producciones, funciones o participaciones cuando sean necesarias.
+- Catálogos definitivos de tipos y finalidades.
+- Gestión de identidad de las personas participantes.
+- Detalles de sincronización audiovisual.
+- Historial de modificaciones de autorizaciones.
+
+Estos aspectos se incorporarán cuando sean necesarios para los contratos o la implementación.

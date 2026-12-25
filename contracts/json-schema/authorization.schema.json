@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Authorization",
+  "description": "Registra una decisión de consentimiento asociada a una participación y una finalidad de uso.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del registro de autorización."
+    },
+    "participation_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador de la participación que otorga o deniega el consentimiento."
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Finalidad para la que se registra el consentimiento."
+    },
+    "granted": {
+      "type": "boolean",
+      "description": "Indica si el consentimiento fue otorgado."
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora del registro de la decisión."
+    }
+  },
+  "required": [
+    "id",
+    "participation_id",
+    "purpose",
+    "granted",
+    "recorded_at"
+  ],
+  "additionalProperties": false
+}

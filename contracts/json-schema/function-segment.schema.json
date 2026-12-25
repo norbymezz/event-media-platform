@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FunctionSegment",
+  "description": "Registra el seguimiento de un segmento previsto durante una función.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del registro de seguimiento."
+    },
+    "function_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador de la función."
+    },
+    "show_script_segment_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador del segmento previsto en el guion."
+    },
+    "is_completed": {
+      "type": "boolean",
+      "default": false,
+      "description": "Indica si el segmento fue confirmado como finalizado."
+    },
+    "completed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Fecha y hora registradas automáticamente al confirmar la finalización."
+    }
+  },
+  "required": [
+    "id",
+    "function_id",
+    "show_script_segment_id",
+    "is_completed"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "is_completed": {
+            "const": true
+          }
+        },
+        "required": [
+          "is_completed"
+        ]
+      },
+      "then": {
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "completed_at"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "is_completed": {
+            "const": false
+          }
+        },
+        "required": [
+          "is_completed"
+        ]
+      },
+      "then": {
+        "properties": {
+          "completed_at": {
+            "type": "null"
+          }
+        },
+        "required": [
+            "completed_at"
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

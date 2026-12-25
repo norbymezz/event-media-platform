@@ -1,59 +1,228 @@
 # Modelo conceptual del dominio
 
-## 1. Entidades
+## 1. Propósito
+
+Este documento define el modelo conceptual de Event Media Platform y registra las entidades, relaciones y criterios de diseño acordados.
+
+El modelo representa tanto la planificación de un espectáculo como su ejecución efectiva y el procesamiento posterior de los medios audiovisuales.
+
+## 2. Entidades
 
 | Entidad | Responsabilidad |
 |---|---|
-| FUNCTION | Representa una realización del espectáculo. |
-| PARTICIPATION | Representa la participación individual de una persona en una función. |
-| AUTHORIZATION | Registra los permisos otorgados por una participación. |
-| MEDIA_ASSET | Representa un archivo audiovisual físico. |
-| PRODUCTION | Representa una producción audiovisual asociada a una función. |
+| `SHOW_SCRIPT` | Representa una versión determinada del guion preestablecido del espectáculo. |
+| `SHOW_SCRIPT_SEGMENT` | Representa un componente previsto del guion: canción, número artístico o transición. |
+| `FUNCTION` | Representa una realización concreta del espectáculo. |
+| `FUNCTION_SEGMENT` | Registra la ocurrencia de un segmento durante una función concreta. |
+| `PARTICIPATION` | Representa la participación individual de una persona en una función. |
+| `AUTHORIZATION` | Registra los permisos otorgados por una participación. |
+| `MEDIA_ASSET` | Representa un archivo audiovisual físico. |
+| `PRODUCTION` | Representa una producción audiovisual asociada a una función. |
 
-## 2. Relaciones
+## 3. Relaciones
 
 ```mermaid
 erDiagram
+    SHOW_SCRIPT ||--o{ SHOW_SCRIPT_SEGMENT : defines
+    SHOW_SCRIPT ||--o{ FUNCTION : governs
+
+    FUNCTION ||--o{ FUNCTION_SEGMENT : records
+    SHOW_SCRIPT_SEGMENT ||--o{ FUNCTION_SEGMENT : originates
+
     FUNCTION ||--o{ PARTICIPATION : contains
-    FUNCTION ||--o{ MEDIA_ASSET : receives
+    FUNCTION }o--o{ MEDIA_ASSET : receives
+
     PARTICIPATION ||--o{ AUTHORIZATION : grants
-    PARTICIPATION ||--o{ MEDIA_ASSET : contributes
+    PARTICIPATION }o--o{ MEDIA_ASSET : contributes
+
     FUNCTION ||--o{ PRODUCTION : generates
     PRODUCTION }o--o{ MEDIA_ASSET : uses
     PRODUCTION ||--o{ MEDIA_ASSET : generates
+
     MEDIA_ASSET }o--o{ MEDIA_ASSET : derives
 ```
 
-## 3. Criterios establecidos
+## 4. Criterios establecidos
 
-### FUNCTION
-Una función identifica una realización concreta del espectáculo.
+### 4.1 SHOW_SCRIPT
 
-### PARTICIPATION
-En el alcance inicial representa a una persona que participa individualmente en una función. La participación se inicia mediante el QR de una mesa.
+Representa una versión determinada del guion preestablecido del espectáculo.
 
-### AUTHORIZATION
-Las autorizaciones pertenecen a una participación. Los usos de los medios deben respetar los permisos correspondientes al destino de cada producción.
+Contiene la estructura prevista, independientemente de las variaciones que puedan producirse durante una función.
 
-### MEDIA_ASSET
-- Representa un único archivo físico.
-- Cada archivo tiene identidad propia, aunque existan otras versiones del mismo contenido.
+Una modificación del espectáculo genera una nueva versión del guion. Las funciones anteriores conservan la referencia a la versión que utilizaron.
+
+El guion puede contener:
+- Orden previsto de canciones y números artísticos.
+- Transiciones.
+- Duraciones estimadas de los segmentos.
+- Posiciones temporales relativas, derivadas del orden y las duraciones estimadas.
+- Referencias a cambios de sonido e iluminación, cuando estén documentados.
+
+### 4.2 SHOW_SCRIPT_SEGMENT
+
+Representa un componente individual del guion.
+
+Puede corresponder a:
+- Una canción.
+- Un número artístico.
+- Una transición.
+- Otro segmento identificable del espectáculo.
+
+Registra su posición en la secuencia y su duración estimada. Su posición temporal relativa dentro del espectáculo se obtiene acumulando las duraciones estimadas de los segmentos anteriores, según el orden previsto.
+
+### 4.3 FUNCTION
+
+Identifica una realización concreta del espectáculo.
+
+Cada función referencia la versión del guion utilizada.
+
+Información temporal prevista:
+- `scheduled_at`: fecha y hora programadas de inicio.
+
+Información temporal efectiva:
+- `started_at`: fecha y hora reales de inicio.
+- `ended_at`: fecha y hora reales de finalización.
+
+Las diferencias entre planificación y ejecución no modifican el guion original.
+
+### 4.4 FUNCTION_SEGMENT
+
+Representa el seguimiento de cada segmento previsto del guion durante una función.
+
+Al crear una función, se generan sus registros de seguimiento a partir de los segmentos del guion utilizado.
+
+Cada registro permite:
+- Identificar el segmento previsto.
+- Indicar si fue completado.
+- Registrar automáticamente la fecha y hora de finalización al marcarlo como completado.
+
+El seguimiento se realiza mediante una lista de control durante el espectáculo.
+
+Las variaciones o irregularidades que puedan producirse se resolverán según las necesidades concretas, sin incorporar mecanismos específicos en esta etapa.
+
+### 4.5 PARTICIPATION
+
+Representa la participación individual de una persona en una función.
+
+En el alcance inicial:
+- Una persona inicia la participación mediante el QR de una mesa.
+- La persona autoriza el uso de su propia imagen y voz.
+- Puede grabar desde el navegador o cargar un archivo previamente grabado.
+
+La participación constituye el vínculo entre la persona, sus autorizaciones y los medios que aporta.
+
+### 4.6 AUTHORIZATION
+
+Registra los permisos otorgados por una participación.
+
+Las autorizaciones deben permitir determinar qué usos están habilitados para los medios asociados.
+
+La autorización para procesamiento y entrega individual es independiente de la autorización para publicación pública.
+
+La publicación debe verificar que los permisos vigentes cubran el destino correspondiente.
+
+### 4.7 MEDIA_ASSET
+
+Representa un único archivo físico audiovisual.
+
+Criterios:
+- Cada archivo tiene identidad propia.
+- Distintos archivos pueden representar versiones del mismo contenido.
 - Registra su procedencia al incorporarse al sistema.
 - Puede derivar de uno o varios medios anteriores.
 - Puede ser original, intermedio o resultado de una producción.
 - Los medios originales y los generados utilizan la misma entidad.
 
-### PRODUCTION
-Una producción pertenece a una función, utiliza medios audiovisuales y puede generar nuevos medios.
+Procedencias iniciales consideradas:
 
-## 4. Alcance inicial
+| Identificador | Procedencia |
+|---|---|
+| `SPECTATOR_UPLOAD` | Archivo aportado por un espectador. |
+| `SHOW_RECORDING` | Grabación del espectáculo. |
+| `CONSOLE_AUDIO` | Audio proveniente de la consola. |
+| `SYSTEM_GENERATED` | Archivo generado por la plataforma. |
 
-- Participación individual.
+La lista es extensible y no implica un catálogo cerrado.
+
+La relación de derivación permite conservar la trazabilidad entre archivos originales, intermedios y resultados.
+
+### 4.8 PRODUCTION
+
+Representa una producción audiovisual asociada a una función.
+
+Una producción:
+- Utiliza uno o varios medios audiovisuales.
+- Puede reutilizar medios utilizados en otras producciones.
+- Genera uno o varios medios resultantes.
+- Mantiene la relación con los archivos utilizados y los resultados generados.
+
+Los archivos de entrada y salida se representan mediante `MEDIA_ASSET`.
+
+La relación entre producción y medios deberá permitir registrar posteriormente el papel de cada medio, su orden y los parámetros de composición utilizados.
+
+## 5. Modelo temporal
+
+El modelo distingue tres niveles temporales.
+
+### 5.1 Planificación
+
+Información prevista en el guion:
+- Orden de los segmentos.
+- Duraciones estimadas.
+- Posiciones temporales relativas derivadas del orden y las duraciones estimadas.
+
+### 5.2 Ejecución
+
+Información efectiva de cada función:
+- Inicio y finalización de la función.
+- Seguimiento del cumplimiento de los segmentos previstos.
+- Fecha y hora de finalización de cada segmento confirmado.
+
+### 5.3 Marcas temporales adicionales
+
+Se contempla incorporar referencias temporales específicas asociadas a segmentos, medios y acontecimientos del espectáculo.
+
+Estas marcas podrán utilizarse posteriormente para:
+- Afinar la sincronización audiovisual.
+- Identificar momentos relevantes.
+- Comparar ejecuciones.
+- Obtener métricas temporales y operativas.
+
+No se define todavía una entidad específica para estas marcas.
+
+## 6. Alcance inicial del sistema
+
+La primera versión contempla:
+
+- Una participación individual por espectador.
+- Identificación de la función mediante QR por mesa.
 - Captura desde navegador o carga de un archivo.
-- Composición con material del espectáculo.
+- Asociación del material del espectador con medios del espectáculo.
+- Sincronización y composición audiovisual.
+- Producción de un recuerdo individual.
 - Entrega mediante enlace compartible.
 - Publicación individual no listada en YouTube, sujeta a autorización.
 
-## 5. Aspectos pendientes de formalización
+La participación múltiple y los usos promocionales colectivos quedan fuera del alcance inicial.
 
-Este documento registra el modelo conceptual y las decisiones ya tomadas. No implica que estén definidos todos los atributos, claves, restricciones ni detalles de persistencia de las entidades.
+## 7. Principios arquitectónicos
+
+- El dominio no depende de cámaras, OBS ni de una fuente audiovisual específica.
+- Los medios se identifican por su naturaleza y procedencia, no por la tecnología que los captura.
+- La captura y la producción audiovisual son procesos desacoplados.
+- La sincronización debe conservar referencias temporales y niveles de confianza.
+- La producción puede realizarse de manera diferida.
+- Los medios originales deben conservarse para permitir reprocesamiento.
+- Las autorizaciones se verifican según el destino de cada producción.
+- Las funciones históricas mantienen la versión del guion que utilizaron.
+
+## 8. Formalización del modelo
+
+El modelo conceptual se complementa con:
+
+- `docs/logical-model.md`: atributos, tipos, identificadores, relaciones y restricciones.
+- `contracts/json-schema/`: contratos de datos por entidad.
+- `scripts/validate-json-schemas.py`: validación estructural de los contratos y sus instancias de ejemplo.
+
+Las restricciones que involucran varias entidades, como integridad referencial, cardinalidades y pertenencia de segmentos a una versión del guion, deberán validarse en la capa de dominio.
