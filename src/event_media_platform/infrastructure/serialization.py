@@ -3,9 +3,12 @@ from datetime import datetime
 from uuid import UUID
 
 from event_media_platform.domain.entities import (
+    AudioStreamMetadata,
     Authorization,
     MediaAsset,
+    MediaTechnicalMetadata,
     Participation,
+    VideoStreamMetadata,
 )
 
 
@@ -47,21 +50,109 @@ def authorization_from_dict(data: dict) -> Authorization:
     )
 
 
+def video_stream_metadata_to_dict(
+    metadata: VideoStreamMetadata,
+) -> dict:
+    return {
+        "codec": metadata.codec,
+        "width": metadata.width,
+        "height": metadata.height,
+        "frame_rate_numerator": metadata.frame_rate_numerator,
+        "frame_rate_denominator": metadata.frame_rate_denominator,
+    }
+
+
+def video_stream_metadata_from_dict(data: dict) -> VideoStreamMetadata:
+    return VideoStreamMetadata(
+        codec=data["codec"],
+        width=data["width"],
+        height=data["height"],
+        frame_rate_numerator=data["frame_rate_numerator"],
+        frame_rate_denominator=data["frame_rate_denominator"],
+    )
+
+
+def audio_stream_metadata_to_dict(
+    metadata: AudioStreamMetadata,
+) -> dict:
+    return {
+        "codec": metadata.codec,
+        "sample_rate_hz": metadata.sample_rate_hz,
+    }
+
+
+def audio_stream_metadata_from_dict(data: dict) -> AudioStreamMetadata:
+    return AudioStreamMetadata(
+        codec=data["codec"],
+        sample_rate_hz=data["sample_rate_hz"],
+    )
+
+
+def media_technical_metadata_to_dict(
+    metadata: MediaTechnicalMetadata,
+) -> dict:
+    return {
+        "container": metadata.container,
+        "duration_seconds": metadata.duration_seconds,
+        "video": video_stream_metadata_to_dict(metadata.video),
+        "audio": (
+            audio_stream_metadata_to_dict(metadata.audio)
+            if metadata.audio is not None
+            else None
+        ),
+    }
+
+
+def media_technical_metadata_from_dict(
+    data: dict,
+) -> MediaTechnicalMetadata:
+    audio_data = data.get("audio")
+
+    return MediaTechnicalMetadata(
+        container=data["container"],
+        duration_seconds=data["duration_seconds"],
+        video=video_stream_metadata_from_dict(data["video"]),
+        audio=(
+            audio_stream_metadata_from_dict(audio_data)
+            if audio_data is not None
+            else None
+        ),
+    )
+
+
 def media_asset_to_dict(entity: MediaAsset) -> dict:
     return {
         "id": str(entity.id),
         "provenance": entity.provenance,
         "created_at": entity.created_at.isoformat(),
         "derived_from": [str(asset_id) for asset_id in entity.derived_from],
+        "technical_metadata": (
+            media_technical_metadata_to_dict(entity.technical_metadata)
+            if entity.technical_metadata is not None
+            else None
+        ),
+        "normalization_profile_version": (
+            entity.normalization_profile_version
+        ),
     }
 
 
 def media_asset_from_dict(data: dict) -> MediaAsset:
+    technical_metadata_data = data.get("technical_metadata")
+
     return MediaAsset(
         id=UUID(data["id"]),
         provenance=data["provenance"],
         created_at=datetime.fromisoformat(data["created_at"]),
         derived_from=tuple(
             UUID(asset_id) for asset_id in data.get("derived_from", [])
+        ),
+        technical_metadata=(
+            media_technical_metadata_from_dict(technical_metadata_data)
+            if technical_metadata_data is not None
+            else None
+        ),
+        normalization_profile_version=data.get(
+            "normalization_profile_version"
         ),
     )

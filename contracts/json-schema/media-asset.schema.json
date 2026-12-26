@@ -12,6 +12,7 @@
     "provenance": {
       "type": "string",
       "minLength": 1,
+      "pattern": ".*\\S.*",
       "description": "Procedencia registrada al incorporar el archivo."
     },
     "created_at": {
@@ -26,13 +27,131 @@
         "format": "uuid"
       },
       "uniqueItems": true,
-      "description": "Identificadores de los activos de origen, si el archivo es derivado."
+      "description": "Identificadores de los activos de origen."
+    },
+    "technical_metadata": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MediaTechnicalMetadata"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Características técnicas del archivo físico."
+    },
+    "normalization_profile_version": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Versión del perfil utilizado para normalizar el archivo."
     }
   },
-  "required": [
-    "id",
-    "provenance",
-    "created_at"
+  "required": ["id", "provenance", "created_at", "derived_from"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "normalization_profile_version": {
+            "type": "string"
+          }
+        },
+        "required": ["normalization_profile_version"]
+      },
+      "then": {
+        "properties": {
+          "technical_metadata": {
+            "type": "object"
+          },
+          "derived_from": {
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "required": ["technical_metadata", "derived_from"]
+      }
+    }
   ],
-  "additionalProperties": false
+  "$defs": {
+    "VideoStreamMetadata": {
+      "type": "object",
+      "properties": {
+        "codec": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frame_rate_numerator": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frame_rate_denominator": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "codec",
+        "width",
+        "height",
+        "frame_rate_numerator",
+        "frame_rate_denominator"
+      ],
+      "additionalProperties": false
+    },
+    "AudioStreamMetadata": {
+      "type": "object",
+      "properties": {
+        "codec": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "sample_rate_hz": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["codec", "sample_rate_hz"],
+      "additionalProperties": false
+    },
+    "MediaTechnicalMetadata": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "duration_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "video": {
+          "$ref": "#/$defs/VideoStreamMetadata"
+        },
+        "audio": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AudioStreamMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["container", "duration_seconds", "video"],
+      "additionalProperties": false
+    }
+  }
 }

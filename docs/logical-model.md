@@ -123,8 +123,52 @@ Representa un archivo audiovisual físico.
 | Atributo | Tipo lógico | Obligatorio | Restricción |
 |---|---|---|---|
 | `id` | UUID | Sí | Clave primaria |
-| `provenance` | String | Sí | Procedencia del archivo |
+| `provenance` | String | Sí | Procedencia del archivo; no vacío |
 | `created_at` | Timestamp | Sí | Fecha de incorporación |
+| `derived_from` | Collection[UUID] | Sí | Identificadores de los activos de origen; colección vacía por defecto |
+| `technical_metadata` | MediaTechnicalMetadata nullable | No | Características técnicas del archivo físico |
+| `normalization_profile_version` | String nullable | No | Versión del perfil utilizado para normalizar el archivo |
+
+**MediaTechnicalMetadata**
+
+Describe las características técnicas reales del archivo audiovisual.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `container` | String | Sí | Formato del contenedor; no vacío |
+| `duration_seconds` | Number | Sí | Finito y mayor que cero |
+| `video` | VideoStreamMetadata | Sí | Información de la pista de video |
+| `audio` | AudioStreamMetadata nullable | No | Información de la pista de audio, si existe |
+
+**VideoStreamMetadata**
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `codec` | String | Sí | Códec de video; no vacío |
+| `width` | Integer | Sí | Mayor que cero |
+| `height` | Integer | Sí | Mayor que cero |
+| `frame_rate_numerator` | Integer | Sí | Mayor que cero |
+| `frame_rate_denominator` | Integer | Sí | Mayor que cero |
+
+La frecuencia de cuadros se representa mediante la relación entre numerador y denominador, evitando perder precisión en frecuencias fraccionarias.
+
+**AudioStreamMetadata**
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `codec` | String | Sí | Códec de audio; no vacío |
+| `sample_rate_hz` | Integer | Sí | Mayor que cero |
+
+**Restricciones:**
+- Cada archivo físico tiene identidad propia.
+- Las referencias de derivación deben apuntar a activos existentes.
+- Un activo no puede derivar de sí mismo.
+- `technical_metadata` puede estar ausente o ser nulo cuando todavía no se dispone de información técnica.
+- Cuando existe `technical_metadata`, debe contener información de video. La información de audio es opcional.
+- `normalization_profile_version` solo puede informarse cuando existen metadatos técnicos.
+- La versión del perfil identifica la configuración de normalización aplicada. Los parámetros completos del perfil no se duplican en cada activo.
+- Las asociaciones con funciones, participaciones y producciones deberán permitir representar sus respectivas cardinalidades sin limitar artificialmente la reutilización de un activo.
+- Un activo que informa `normalization_profile_version` debe derivar de al menos un activo de origen.
 
 **Relaciones:**
 - Puede estar asociado a una FUNCTION como medio recibido.
@@ -132,12 +176,6 @@ Representa un archivo audiovisual físico.
 - Puede ser utilizado o generado por una PRODUCTION.
 - Puede derivar de uno o varios MEDIA_ASSET.
 - La relación recursiva de derivación se representa mediante `derived_from`, una colección de identificadores de otros activos.
-
-**Restricciones:**
-- Cada archivo físico tiene identidad propia.
-- Las referencias de derivación deben apuntar a activos existentes.
-- Un activo no puede derivar de sí mismo.
-- Las asociaciones con funciones, participaciones y producciones deberán permitir representar sus respectivas cardinalidades sin limitar artificialmente la reutilización de un activo.
 
 ### 2.8 PRODUCTION
 

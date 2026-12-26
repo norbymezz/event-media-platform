@@ -133,6 +133,22 @@ Criterios:
 - Puede derivar de uno o varios medios anteriores.
 - Puede ser original, intermedio o resultado de una producción.
 - Los medios originales y los generados utilizan la misma entidad.
+- Puede registrar metadatos técnicos que describen las características reales del archivo.
+- Puede registrar la versión del perfil de normalización aplicado.
+
+Los metadatos técnicos comprenden:
+- Contenedor.
+- Duración.
+- Códec, dimensiones y frecuencia de cuadros de video.
+- Códec y frecuencia de muestreo de audio, cuando exista una pista de audio.
+
+Todo archivo que tenga metadatos técnicos debe contar con información de video. La información de audio es opcional.
+
+La versión del perfil de normalización identifica la configuración aplicada al generar un archivo derivado. No reemplaza los metadatos técnicos del archivo resultante ni implica almacenar nuevamente todos los parámetros del perfil.
+
+Todo archivo que informe una versión de perfil de normalización debe derivar de al menos un archivo de origen.
+
+La ausencia de metadatos técnicos no impide registrar un archivo cuando todavía no se dispone de esa información.
 
 Procedencias iniciales consideradas:
 

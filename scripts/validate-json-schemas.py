@@ -54,9 +54,25 @@ EXAMPLES = {
     },
     "media-asset.schema.json": {
         "id": UUID1,
-        "provenance": "SPECTATOR_UPLOAD",
+        "provenance": "SYSTEM_GENERATED",
         "created_at": "2026-12-25T20:00:00Z",
-        "derived_from": []
+        "derived_from": [UUID2],
+        "technical_metadata": {
+            "container": "mp4",
+            "duration_seconds": 12.5,
+            "video": {
+                "codec": "h264",
+                "width": 1920,
+                "height": 1080,
+                "frame_rate_numerator": 30000,
+                "frame_rate_denominator": 1001
+            },
+            "audio": {
+                "codec": "aac",
+                "sample_rate_hz": 48000
+            }
+        },
+        "normalization_profile_version": "1.0"
     },
     "production.schema.json": {
         "id": UUID1,
@@ -177,8 +193,124 @@ def main():
     print("OK: SHOW_SCRIPT_SEGMENT exige una duración positiva.")
 
     print("OK: FUNCTION_SEGMENT acepta y rechaza los estados esperados.")
-    print("Todas las validaciones finalizaron correctamente.")
 
+    media_asset_schema = json.loads(
+        (SCHEMA_DIR / "media-asset.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    media_asset_validator = Draft202012Validator(
+        media_asset_schema,
+        format_checker=format_checker
+    )
+
+    valid_video_only = {
+        **EXAMPLES["media-asset.schema.json"],
+        "technical_metadata": {
+            **EXAMPLES["media-asset.schema.json"]["technical_metadata"],
+            "audio": None
+        }
+    }
+
+    invalid_without_video = {
+        **EXAMPLES["media-asset.schema.json"],
+        "technical_metadata": {
+            "container": "mp4",
+            "duration_seconds": 30.0,
+            "audio": {
+                "codec": "aac",
+                "sample_rate_hz": 48000
+            }
+        },
+        "normalization_profile_version": None
+    }
+
+    valid_without_metadata = {
+        "id": UUID1,
+        "provenance": "SPECTATOR_UPLOAD",
+        "created_at": "2026-12-25T20:00:00Z",
+        "derived_from": [],
+        "technical_metadata": None,
+        "normalization_profile_version": None
+    }
+
+    invalid_frame_rate = {
+        **EXAMPLES["media-asset.schema.json"],
+        "technical_metadata": {
+            **EXAMPLES["media-asset.schema.json"]["technical_metadata"],
+            "video": {
+                **EXAMPLES["media-asset.schema.json"]["technical_metadata"]["video"],
+                "frame_rate_denominator": 0
+            }
+        }
+    }
+
+    invalid_normalized_without_metadata = {
+        **valid_without_metadata,
+        "derived_from": [UUID2],
+        "normalization_profile_version": "1.0"
+    }
+
+    invalid_normalized_without_source = {
+        **EXAMPLES["media-asset.schema.json"],
+        "derived_from": []
+    }
+
+    invalid_whitespace_codec = {
+        **EXAMPLES["media-asset.schema.json"],
+        "technical_metadata": {
+            **EXAMPLES["media-asset.schema.json"]["technical_metadata"],
+            "video": {
+                **EXAMPLES["media-asset.schema.json"]["technical_metadata"]["video"],
+                "codec": "   "
+            }
+        }
+    }
+
+    invalid_whitespace_container = {
+        **EXAMPLES["media-asset.schema.json"],
+        "technical_metadata": {
+            **EXAMPLES["media-asset.schema.json"]["technical_metadata"],
+            "container": "   "
+        }
+    }
+
+    invalid_whitespace_profile_version = {
+        **EXAMPLES["media-asset.schema.json"],
+        "normalization_profile_version": "   "
+    }
+
+    invalid_whitespace_provenance = {
+        **EXAMPLES["media-asset.schema.json"],
+        "provenance": "   "
+    }
+
+    assert media_asset_validator.is_valid(
+        EXAMPLES["media-asset.schema.json"]
+    )
+    assert media_asset_validator.is_valid(valid_video_only)
+    assert media_asset_validator.is_valid(valid_without_metadata)
+
+    assert not media_asset_validator.is_valid(invalid_without_video)
+    assert not media_asset_validator.is_valid(invalid_frame_rate)
+    assert not media_asset_validator.is_valid(
+        invalid_normalized_without_source
+    )
+    assert not media_asset_validator.is_valid(
+        invalid_normalized_without_metadata
+    )
+    assert not media_asset_validator.is_valid(invalid_whitespace_codec)
+    assert not media_asset_validator.is_valid(invalid_whitespace_container)
+    assert not media_asset_validator.is_valid(
+        invalid_whitespace_profile_version
+    )
+    assert not media_asset_validator.is_valid(
+        invalid_whitespace_provenance
+    )
+
+    print("OK: MEDIA_ASSET valida los metadatos y restricciones esperados.")
+    print("Todas las validaciones finalizaron correctamente.")
 
 if __name__ == "__main__":
     main()

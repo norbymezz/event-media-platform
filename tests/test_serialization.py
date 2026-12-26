@@ -5,9 +5,12 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from event_media_platform.domain.entities import (
+    AudioStreamMetadata,
     Authorization,
     MediaAsset,
+    MediaTechnicalMetadata,
     Participation,
+    VideoStreamMetadata,
 )
 from event_media_platform.infrastructure.serialization import (
     authorization_from_dict,
@@ -113,6 +116,104 @@ class TestSerialization(unittest.TestCase):
         self.assertIsInstance(serialized["function_id"], str)
         self.assertIsInstance(serialized["created_at"], str)
 
+    def test_media_asset_with_technical_metadata_round_trip(self):
+        metadata = MediaTechnicalMetadata(
+            container="mp4",
+            duration_seconds=12.5,
+            video=VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30000,
+                frame_rate_denominator=1001,
+            ),
+            audio=AudioStreamMetadata(
+                codec="aac",
+                sample_rate_hz=48000,
+            ),
+        )
+
+        entity = MediaAsset(
+            id=uuid4(),
+            provenance="SYSTEM_GENERATED",
+            created_at=self.timestamp,
+            derived_from=(uuid4(),),
+            technical_metadata=metadata,
+            normalization_profile_version="1.0",
+        )
+
+        self.assert_json_round_trip(
+            entity, media_asset_to_dict, media_asset_from_dict
+        )
+
+    def test_media_asset_with_video_only_metadata(self):
+        metadata = MediaTechnicalMetadata(
+            container="mp4",
+            duration_seconds=30.0,
+            video=VideoStreamMetadata(
+                codec="h264",
+                width=1280,
+                height=720,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+            ),
+        )
+
+        entity = MediaAsset(
+            id=uuid4(),
+            provenance="SPECTATOR_UPLOAD",
+            created_at=self.timestamp,
+            technical_metadata=metadata,
+        )
+
+        restored = media_asset_from_dict(media_asset_to_dict(entity))
+
+        self.assertEqual(restored, entity)
+        self.assertIsNotNone(restored.technical_metadata.video)
+        self.assertIsNone(restored.technical_metadata.audio)
+
+    def test_media_technical_metadata_rejects_missing_video(self):
+        with self.assertRaises(TypeError):
+            MediaTechnicalMetadata(
+                container="mp4",
+                duration_seconds=30.0,
+                video=None,
+            )
+
+    def test_media_asset_without_technical_metadata(self):
+        entity = MediaAsset(
+            id=uuid4(),
+            provenance="SPECTATOR_UPLOAD",
+            created_at=self.timestamp,
+        )
+
+        serialized = media_asset_to_dict(entity)
+
+        self.assertIsNone(serialized["technical_metadata"])
+        self.assertIsNone(serialized["normalization_profile_version"])
+        self.assertEqual(media_asset_from_dict(serialized), entity)
+
+    def test_normalized_media_asset_requires_source_asset(self):
+        metadata = MediaTechnicalMetadata(
+            container="mp4",
+            duration_seconds=30.0,
+            video=VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+            ),
+        )
+
+        with self.assertRaisesRegex(ValueError, "derivar de al menos un activo"):
+            MediaAsset(
+                id=uuid4(),
+                provenance="SYSTEM_GENERATED",
+                created_at=self.timestamp,
+                technical_metadata=metadata,
+                normalization_profile_version="1.0",
+            )
 
 if __name__ == "__main__":
     unittest.main()
