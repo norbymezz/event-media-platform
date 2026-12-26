@@ -1,6 +1,8 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
+from fractions import Fraction
 from math import isfinite
 from uuid import UUID
 
@@ -57,13 +59,33 @@ class Authorization:
             raise ValueError("recorded_at debe incluir zona horaria")
 
 
-@dataclass(frozen=True, slots=True)
+
+@dataclass(frozen=True)
 class VideoStreamMetadata:
+    """Describe las propiedades técnicas detectadas de una pista de video.
+
+    pixel_format y bit_depth pueden ser None cuando la fuente de inspección
+    no proporciona esos datos.
+
+    sample_aspect_ratio representa la relación entre el ancho y el alto
+    de los píxeles. Ambos componentes deben estar presentes conjuntamente.
+    None indica que la fuente no informó esa relación.
+
+    display_rotation_degrees representa la rotación residual indicada por
+    los metadatos de presentación del archivo, no la orientación física
+    de los píxeles ya decodificados.
+    """
+
     codec: str
     width: int
     height: int
     frame_rate_numerator: int
     frame_rate_denominator: int
+    pixel_format: str | None = None
+    bit_depth: int | None = None
+    display_rotation_degrees: int = 0
+    sample_aspect_ratio_numerator: int | None = None
+    sample_aspect_ratio_denominator: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.codec, str) or not self.codec.strip():
@@ -80,6 +102,61 @@ class VideoStreamMetadata:
 
             if value <= 0:
                 raise ValueError(f"{name} debe ser mayor que cero")
+
+        if self.pixel_format is not None:
+            if (
+                not isinstance(self.pixel_format, str)
+                or not self.pixel_format.strip()
+            ):
+                raise ValueError(
+                    "pixel_format debe ser un texto no vacío o None"
+                )
+
+        if self.bit_depth is not None:
+            if isinstance(self.bit_depth, bool) or not isinstance(
+                self.bit_depth, int
+            ):
+                raise TypeError("bit_depth debe ser un entero o None")
+
+            if self.bit_depth <= 0:
+                raise ValueError("bit_depth debe ser mayor que cero")
+
+        if (
+            isinstance(self.display_rotation_degrees, bool)
+            or not isinstance(self.display_rotation_degrees, int)
+        ):
+            raise TypeError("display_rotation_degrees debe ser un entero")
+
+        if self.display_rotation_degrees not in {
+            0, 90, 180, 270, -90, -180, -270
+        }:
+            raise ValueError(
+                "display_rotation_degrees debe representar "
+                "una rotación múltiplo de 90 grados"
+            )
+
+        sar_values = (
+            self.sample_aspect_ratio_numerator,
+            self.sample_aspect_ratio_denominator,
+        )
+
+        if (sar_values[0] is None) != (sar_values[1] is None):
+            raise ValueError(
+                "sample_aspect_ratio_numerator y "
+                "sample_aspect_ratio_denominator "
+                "deben estar presentes conjuntamente"
+            )
+
+        for name, value in (
+            ("sample_aspect_ratio_numerator", sar_values[0]),
+            ("sample_aspect_ratio_denominator", sar_values[1]),
+        ):
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise TypeError(f"{name} debe ser un entero o None")
+
+                if value <= 0:
+                    raise ValueError(f"{name} debe ser mayor que cero")
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,4 +270,204 @@ class MediaAsset:
             if not self.derived_from:
                 raise ValueError(
                     "un activo normalizado debe derivar de al menos un activo"
+                )
+
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizationProfile:
+    """Define una configuración inmutable y versionada de normalización."""
+
+    profile_id: str
+    version: str
+    container: str
+    video_codec: str
+    pixel_format: str
+    bit_depth: int
+    max_width: int
+    max_height: int
+    max_frame_rate: Fraction
+    audio_codec: str | None = None
+    audio_sample_rate_hz: int | None = None
+    orientation_policy: str = (
+        "Aplicar la orientación indicada por los metadatos de origen"
+    )
+    scaling_policy: str = (
+        "Conservar relación de aspecto, sin ampliación artificial"
+    )
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("profile_id", self.profile_id),
+            ("version", self.version),
+            ("container", self.container),
+            ("video_codec", self.video_codec),
+            ("pixel_format", self.pixel_format),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} debe ser un texto no vacío")
+
+        for name, value in (
+            ("bit_depth", self.bit_depth),
+            ("max_width", self.max_width),
+            ("max_height", self.max_height),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{name} debe ser un entero")
+
+            if value <= 0:
+                raise ValueError(f"{name} debe ser mayor que cero")
+
+        if not isinstance(self.max_frame_rate, Fraction):
+            raise TypeError("max_frame_rate debe ser Fraction")
+
+        if self.max_frame_rate <= 0:
+            raise ValueError("max_frame_rate debe ser mayor que cero")
+
+        if self.audio_codec is None:
+            if self.audio_sample_rate_hz is not None:
+                raise ValueError(
+                    "audio_codec y audio_sample_rate_hz "
+                    "deben estar presentes conjuntamente"
+                )
+        else:
+            if (
+                not isinstance(self.audio_codec, str)
+                or not self.audio_codec.strip()
+            ):
+                raise ValueError(
+                    "audio_codec debe ser un texto no vacío o None"
+                )
+
+            if self.audio_sample_rate_hz is None:
+                raise ValueError(
+                    "audio_codec y audio_sample_rate_hz "
+                    "deben estar presentes conjuntamente"
+                )
+
+        if self.audio_sample_rate_hz is not None:
+            if isinstance(self.audio_sample_rate_hz, bool) or not isinstance(
+                self.audio_sample_rate_hz, int
+            ):
+                raise TypeError("audio_sample_rate_hz debe ser un entero")
+
+            if self.audio_sample_rate_hz <= 0:
+                raise ValueError(
+                    "audio_sample_rate_hz debe ser mayor que cero"
+                )
+
+        if self.orientation_policy != (
+            "Aplicar la orientación indicada por los metadatos de origen"
+        ):
+            raise ValueError("orientation_policy no admitida")
+
+        if self.scaling_policy != (
+            "Conservar relación de aspecto, sin ampliación artificial"
+        ):
+            raise ValueError("scaling_policy no admitida")
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizationResult:
+    """Contiene el contenido normalizado y los metadatos inspeccionados."""
+
+    content: bytes
+    source_metadata: MediaTechnicalMetadata
+    output_metadata: MediaTechnicalMetadata
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.content, bytes):
+            raise TypeError("content debe ser bytes")
+
+        if not self.content:
+            raise ValueError("content no puede estar vacío")
+
+        if not isinstance(
+            self.source_metadata,
+            MediaTechnicalMetadata,
+        ):
+            raise TypeError(
+                "source_metadata debe ser MediaTechnicalMetadata"
+            )
+
+        if not isinstance(
+            self.output_metadata,
+            MediaTechnicalMetadata,
+        ):
+            raise TypeError(
+                "output_metadata debe ser MediaTechnicalMetadata"
+            )
+
+
+class NormalizationStatus(str, Enum):
+    """Possible outcomes of an audiovisual normalization operation."""
+
+    SUCCESS = "SUCCESS"
+    NON_COMPLIANT = "NON_COMPLIANT"
+    FAILED = "FAILED"
+
+
+@dataclass(frozen=True)
+class NormalizationExecutionResult:
+    """
+    Structured outcome of a normalization operation.
+
+    A non-compliant result retains the technical output for diagnosis.
+    A failed operation does not expose an incomplete normalization result.
+    """
+
+    status: NormalizationStatus
+    normalization_result: NormalizationResult | None = None
+    failure_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, NormalizationStatus):
+            raise TypeError("status must be a NormalizationStatus")
+
+        if (
+            self.normalization_result is not None
+            and not isinstance(self.normalization_result, NormalizationResult)
+        ):
+            raise TypeError(
+                "normalization_result must be a NormalizationResult or None"
+            )
+
+        if self.failure_reason is not None:
+            if not isinstance(self.failure_reason, str):
+                raise TypeError("failure_reason must be a string or None")
+
+            if not self.failure_reason.strip():
+                raise ValueError("failure_reason cannot be empty")
+
+        if self.status == NormalizationStatus.SUCCESS:
+            if self.normalization_result is None:
+                raise ValueError(
+                    "SUCCESS requires a normalization_result"
+                )
+
+            if self.failure_reason is not None:
+                raise ValueError(
+                    "SUCCESS cannot have a failure_reason"
+                )
+
+        elif self.status == NormalizationStatus.NON_COMPLIANT:
+            if self.normalization_result is None:
+                raise ValueError(
+                    "NON_COMPLIANT requires a normalization_result"
+                )
+
+            if self.failure_reason is None:
+                raise ValueError(
+                    "NON_COMPLIANT requires a failure_reason"
+                )
+
+        elif self.status == NormalizationStatus.FAILED:
+            if self.normalization_result is not None:
+                raise ValueError(
+                    "FAILED cannot have a normalization_result"
+                )
+
+            if self.failure_reason is None:
+                raise ValueError(
+                    "FAILED requires a failure_reason"
                 )

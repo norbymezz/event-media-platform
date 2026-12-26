@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from uuid import UUID
 
@@ -59,6 +58,15 @@ def video_stream_metadata_to_dict(
         "height": metadata.height,
         "frame_rate_numerator": metadata.frame_rate_numerator,
         "frame_rate_denominator": metadata.frame_rate_denominator,
+        "pixel_format": metadata.pixel_format,
+        "bit_depth": metadata.bit_depth,
+        "display_rotation_degrees": metadata.display_rotation_degrees,
+        "sample_aspect_ratio_numerator": (
+            metadata.sample_aspect_ratio_numerator
+        ),
+        "sample_aspect_ratio_denominator": (
+            metadata.sample_aspect_ratio_denominator
+        ),
     }
 
 
@@ -69,6 +77,17 @@ def video_stream_metadata_from_dict(data: dict) -> VideoStreamMetadata:
         height=data["height"],
         frame_rate_numerator=data["frame_rate_numerator"],
         frame_rate_denominator=data["frame_rate_denominator"],
+        pixel_format=data.get("pixel_format"),
+        bit_depth=data.get("bit_depth"),
+        display_rotation_degrees=data.get(
+            "display_rotation_degrees", 0
+        ),
+        sample_aspect_ratio_numerator=data.get(
+            "sample_aspect_ratio_numerator"
+        ),
+        sample_aspect_ratio_denominator=data.get(
+            "sample_aspect_ratio_denominator"
+        ),
     )
 
 

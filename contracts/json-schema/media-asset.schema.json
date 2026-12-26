@@ -1,3 +1,4 @@
+
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "MediaAsset",
@@ -97,6 +98,28 @@
         "frame_rate_denominator": {
           "type": "integer",
           "minimum": 1
+        },
+        "pixel_format": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "bit_depth": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "display_rotation_degrees": {
+          "type": "integer",
+          "enum": [0, 90, 180, 270, -90, -180, -270],
+          "default": 0
+        },
+        "sample_aspect_ratio_numerator": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "sample_aspect_ratio_denominator": {
+          "type": ["integer", "null"],
+          "minimum": 1
         }
       },
       "required": [
@@ -105,6 +128,54 @@
         "height",
         "frame_rate_numerator",
         "frame_rate_denominator"
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": ["sample_aspect_ratio_numerator"]
+                  },
+                  {
+                    "required": ["sample_aspect_ratio_denominator"]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "sample_aspect_ratio_numerator",
+                "sample_aspect_ratio_denominator"
+              ],
+              "properties": {
+                "sample_aspect_ratio_numerator": {
+                  "type": "null"
+                },
+                "sample_aspect_ratio_denominator": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "required": [
+                "sample_aspect_ratio_numerator",
+                "sample_aspect_ratio_denominator"
+              ],
+              "properties": {
+                "sample_aspect_ratio_numerator": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "sample_aspect_ratio_denominator": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          ]
+        }
       ],
       "additionalProperties": false
     },

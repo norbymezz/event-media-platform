@@ -19,6 +19,8 @@ from event_media_platform.infrastructure.serialization import (
     media_asset_to_dict,
     participation_from_dict,
     participation_to_dict,
+    video_stream_metadata_from_dict,
+    video_stream_metadata_to_dict,
 )
 
 
@@ -126,6 +128,9 @@ class TestSerialization(unittest.TestCase):
                 height=1080,
                 frame_rate_numerator=30000,
                 frame_rate_denominator=1001,
+                pixel_format="yuv420p",
+                bit_depth=8,
+                display_rotation_degrees=0,
             ),
             audio=AudioStreamMetadata(
                 codec="aac",
@@ -214,6 +219,200 @@ class TestSerialization(unittest.TestCase):
                 technical_metadata=metadata,
                 normalization_profile_version="1.0",
             )
+
+
+    def test_video_metadata_with_unknown_pixel_format_and_bit_depth(self):
+        metadata = VideoStreamMetadata(
+            codec="h264",
+            width=1920,
+            height=1080,
+            frame_rate_numerator=30,
+            frame_rate_denominator=1,
+        )
+
+        self.assertIsNone(metadata.pixel_format)
+        self.assertIsNone(metadata.bit_depth)
+        self.assertEqual(metadata.display_rotation_degrees, 0)
+
+        serialized = media_asset_to_dict(
+            MediaAsset(
+                id=uuid4(),
+                provenance="SPECTATOR_UPLOAD",
+                created_at=self.timestamp,
+                technical_metadata=MediaTechnicalMetadata(
+                    container="mp4",
+                    duration_seconds=10.0,
+                    video=metadata,
+                ),
+            )
+        )
+
+        restored = media_asset_from_dict(serialized)
+
+        self.assertEqual(
+            restored.technical_metadata.video,
+            metadata,
+        )
+
+    def test_video_metadata_preserves_display_rotation(self):
+        metadata = VideoStreamMetadata(
+            codec="h264",
+            width=1920,
+            height=1080,
+            frame_rate_numerator=30,
+            frame_rate_denominator=1,
+            pixel_format="yuv420p",
+            bit_depth=8,
+            display_rotation_degrees=90,
+        )
+
+        self.assertEqual(metadata.display_rotation_degrees, 90)
+
+    def test_video_metadata_rejects_invalid_rotation(self):
+        with self.assertRaises(ValueError):
+            VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+                display_rotation_degrees=45,
+            )
+
+    def test_video_metadata_rejects_invalid_bit_depth(self):
+        with self.assertRaises(ValueError):
+            VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+                bit_depth=0,
+            )
+
+    def test_video_metadata_with_sample_aspect_ratio(self):
+        metadata = VideoStreamMetadata(
+            codec="h264",
+            width=1440,
+            height=1080,
+            frame_rate_numerator=30,
+            frame_rate_denominator=1,
+            sample_aspect_ratio_numerator=4,
+            sample_aspect_ratio_denominator=3,
+        )
+
+        self.assertEqual(metadata.sample_aspect_ratio_numerator, 4)
+        self.assertEqual(metadata.sample_aspect_ratio_denominator, 3)
+
+    def test_video_metadata_allows_unknown_sample_aspect_ratio(self):
+        metadata = VideoStreamMetadata(
+            codec="h264",
+            width=1920,
+            height=1080,
+            frame_rate_numerator=30,
+            frame_rate_denominator=1,
+        )
+
+        self.assertIsNone(metadata.sample_aspect_ratio_numerator)
+        self.assertIsNone(metadata.sample_aspect_ratio_denominator)
+
+    def test_video_metadata_rejects_incomplete_sample_aspect_ratio(self):
+        with self.assertRaises(ValueError):
+            VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+                sample_aspect_ratio_numerator=4,
+            )
+
+    def test_video_metadata_rejects_invalid_sample_aspect_ratio(self):
+        with self.assertRaises(ValueError):
+            VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+                sample_aspect_ratio_numerator=0,
+                sample_aspect_ratio_denominator=1,
+            )
+
+    def test_video_metadata_rejects_non_integer_sample_aspect_ratio(self):
+        with self.assertRaises(TypeError):
+            VideoStreamMetadata(
+                codec="h264",
+                width=1920,
+                height=1080,
+                frame_rate_numerator=30,
+                frame_rate_denominator=1,
+                sample_aspect_ratio_numerator=4.0,
+                sample_aspect_ratio_denominator=3,
+            )
+
+    def test_video_metadata_round_trip_with_sample_aspect_ratio(self):
+        metadata = VideoStreamMetadata(
+            codec="h264",
+            width=720,
+            height=576,
+            frame_rate_numerator=25,
+            frame_rate_denominator=1,
+            sample_aspect_ratio_numerator=16,
+            sample_aspect_ratio_denominator=15,
+        )
+
+        serialized = video_stream_metadata_to_dict(metadata)
+        restored = video_stream_metadata_from_dict(serialized)
+
+        self.assertEqual(
+            serialized["sample_aspect_ratio_numerator"], 16
+        )
+        self.assertEqual(
+            serialized["sample_aspect_ratio_denominator"], 15
+        )
+        self.assertEqual(restored, metadata)
+
+    def test_video_metadata_round_trip_with_unknown_sample_aspect_ratio(self):
+        metadata = VideoStreamMetadata(
+            codec="h264",
+            width=1920,
+            height=1080,
+            frame_rate_numerator=30,
+            frame_rate_denominator=1,
+        )
+
+        serialized = video_stream_metadata_to_dict(metadata)
+        restored = video_stream_metadata_from_dict(serialized)
+
+        self.assertIsNone(
+            serialized["sample_aspect_ratio_numerator"]
+        )
+        self.assertIsNone(
+            serialized["sample_aspect_ratio_denominator"]
+        )
+        self.assertEqual(restored, metadata)
+
+    def test_video_metadata_deserializes_legacy_data_without_sample_aspect_ratio(
+        self,
+    ):
+        legacy_data = {
+            "codec": "h264",
+            "width": 1920,
+            "height": 1080,
+            "frame_rate_numerator": 30,
+            "frame_rate_denominator": 1,
+        }
+
+        restored = video_stream_metadata_from_dict(legacy_data)
+
+        self.assertIsNone(
+            restored.sample_aspect_ratio_numerator
+        )
+        self.assertIsNone(
+            restored.sample_aspect_ratio_denominator
+        )
+        self.assertEqual(restored.display_rotation_degrees, 0)
 
 if __name__ == "__main__":
     unittest.main()

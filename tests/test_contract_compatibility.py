@@ -132,5 +132,84 @@ class TestContractCompatibility(unittest.TestCase):
         )
 
 
+    def build_media_asset_data_with_video_metadata(self):
+        entity = MediaAsset(
+            id=uuid4(),
+            provenance="SPECTATOR_UPLOAD",
+            created_at=self.timestamp,
+        )
+
+        data = media_asset_to_dict(entity)
+        data["technical_metadata"] = {
+            "container": "mp4",
+            "duration_seconds": 10.0,
+            "video": {
+                "codec": "h264",
+                "width": 1920,
+                "height": 1080,
+                "frame_rate_numerator": 30,
+                "frame_rate_denominator": 1,
+                "pixel_format": "yuv420p",
+                "bit_depth": 8,
+                "display_rotation_degrees": 0,
+                "sample_aspect_ratio_numerator": None,
+                "sample_aspect_ratio_denominator": None,
+            },
+            "audio": None,
+        }
+        return data
+
+    def test_video_metadata_without_sample_aspect_ratio(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        video = data["technical_metadata"]["video"]
+        del video["sample_aspect_ratio_numerator"]
+        del video["sample_aspect_ratio_denominator"]
+
+        self.assert_contract_valid("media-asset.schema.json", data)
+
+    def test_video_metadata_with_null_sample_aspect_ratio(self):
+        data = self.build_media_asset_data_with_video_metadata()
+
+        self.assert_contract_valid("media-asset.schema.json", data)
+
+    def test_video_metadata_with_sample_aspect_ratio(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        video = data["technical_metadata"]["video"]
+        video["sample_aspect_ratio_numerator"] = 16
+        video["sample_aspect_ratio_denominator"] = 15
+
+        self.assert_contract_valid("media-asset.schema.json", data)
+
+    def test_video_metadata_rejects_only_sample_aspect_ratio_numerator(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        video = data["technical_metadata"]["video"]
+        video["sample_aspect_ratio_numerator"] = 16
+        del video["sample_aspect_ratio_denominator"]
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
+    def test_video_metadata_rejects_mixed_null_and_integer_sample_aspect_ratio(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        video = data["technical_metadata"]["video"]
+        video["sample_aspect_ratio_numerator"] = 16
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
+    def test_video_metadata_rejects_non_positive_sample_aspect_ratio(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        video = data["technical_metadata"]["video"]
+        video["sample_aspect_ratio_numerator"] = 0
+        video["sample_aspect_ratio_denominator"] = 15
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
+
+
 if __name__ == "__main__":
     unittest.main()

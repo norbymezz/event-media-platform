@@ -4,6 +4,8 @@ from uuid import UUID
 from event_media_platform.domain.entities import (
     Authorization,
     MediaAsset,
+    NormalizationExecutionResult,
+    NormalizationProfile,
     Participation,
 )
 
@@ -32,6 +34,15 @@ class AuthorizationRepository(Protocol):
         ...
 
 
+class MediaNormalizer(Protocol):
+    def normalize(
+        self,
+        content: bytes,
+        profile: NormalizationProfile,
+    ) -> NormalizationExecutionResult:
+        ...
+
+
 class MediaAssetRepository(Protocol):
     def add(self, media_asset: MediaAsset) -> None:
         ...
@@ -43,6 +54,7 @@ class MediaAssetRepository(Protocol):
         """Delete an asset; succeed if it does not exist."""
         ...
 
+
 class MediaStorage(Protocol):
     def store(self, media_asset_id: UUID, content: bytes) -> None:
         ...
@@ -53,6 +65,7 @@ class MediaStorage(Protocol):
     def delete(self, media_asset_id: UUID) -> None:
         """Delete stored content; succeed if it does not exist."""
         ...
+
 
 class ParticipationMediaRepository(Protocol):
     def associate(
