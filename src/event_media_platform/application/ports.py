@@ -7,6 +7,7 @@ from event_media_platform.domain.entities import (
     Participation,
 )
 
+
 class FunctionReader(Protocol):
     def exists(self, function_id: UUID) -> bool:
         ...
@@ -17,9 +18,6 @@ class ParticipationRepository(Protocol):
         ...
 
     def get(self, participation_id: UUID) -> Participation | None:
-        ...
-
-    def delete(self, media_asset_id: UUID) -> None:
         ...
 
 
@@ -33,6 +31,7 @@ class AuthorizationRepository(Protocol):
     ) -> list[Authorization]:
         ...
 
+
 class MediaAssetRepository(Protocol):
     def add(self, media_asset: MediaAsset) -> None:
         ...
@@ -40,6 +39,9 @@ class MediaAssetRepository(Protocol):
     def get(self, media_asset_id: UUID) -> MediaAsset | None:
         ...
 
+    def delete(self, media_asset_id: UUID) -> None:
+        """Delete an asset; succeed if it does not exist."""
+        ...
 
 class MediaStorage(Protocol):
     def store(self, media_asset_id: UUID, content: bytes) -> None:
@@ -49,8 +51,8 @@ class MediaStorage(Protocol):
         ...
 
     def delete(self, media_asset_id: UUID) -> None:
+        """Delete stored content; succeed if it does not exist."""
         ...
-
 
 class ParticipationMediaRepository(Protocol):
     def associate(
@@ -65,4 +67,10 @@ class ParticipationMediaRepository(Protocol):
         participation_id: UUID,
         media_asset_id: UUID,
     ) -> None:
+        """Remove an association; succeed if it does not exist."""
+        ...
+
+
+class MediaContentValidator(Protocol):
+    def validate(self, content: bytes) -> None:
         ...

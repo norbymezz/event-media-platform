@@ -197,7 +197,8 @@ La primera versión contempla:
 
 - Una participación individual por espectador.
 - Identificación de la función mediante QR por mesa.
-- Captura desde navegador o carga de un archivo.
+- Carga de un video previamente grabado por el espectador.
+- La captura y grabación desde el navegador permanecen dentro del alcance previsto, pero todavía no están implementadas.
 - Asociación del material del espectador con medios del espectáculo.
 - Sincronización y composición audiovisual.
 - Producción de un recuerdo individual.
@@ -226,3 +227,26 @@ El modelo conceptual se complementa con:
 - `scripts/validate-json-schemas.py`: validación estructural de los contratos y sus instancias de ejemplo.
 
 Las restricciones que involucran varias entidades, como integridad referencial, cardinalidades y pertenencia de segmentos a una versión del guion, deberán validarse en la capa de dominio.
+
+## 9. Estado de implementación
+
+La primera funcionalidad vertical implementada corresponde a la ingesta de videos aportados por espectadores.
+
+El flujo comprende:
+
+1. Verificación de la participación.
+2. Verificación de autorización vigente para `INDIVIDUAL_DELIVERY`.
+3. Validación del contenido recibido.
+4. Conservación del archivo original sin modificaciones.
+5. Registro de un `MEDIA_ASSET` con procedencia `SPECTATOR_UPLOAD`.
+6. Asociación del activo con la participación.
+
+La autorización para `PUBLICATION` es independiente y no condiciona la ingesta ni la entrega individual.
+
+La ingesta se implementa mediante un servicio de aplicación que coordina contratos independientes de almacenamiento, registro de activos y asociación con participaciones.
+
+Ante fallos, el servicio intenta compensar las operaciones realizadas en orden inverso. Si una compensación falla, interrumpe las siguientes y conserva el error original junto con los errores de compensación.
+
+La coordinación no implica atomicidad transaccional entre los recursos involucrados.
+
+La interfaz web y la infraestructura concreta de almacenamiento todavía no forman parte de esta implementación.

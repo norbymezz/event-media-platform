@@ -20,4 +20,25 @@ contenido audiovisual generado por espectadores en eventos en vivo.
 
 ## Estado
 
-Etapa de definición del modelo lógico y contratos iniciales.
+Modelo conceptual y lógico definidos, con contratos iniciales implementados.
+
+### Funcionalidades implementadas
+
+- Creación de participaciones.
+- Registro y consulta de autorizaciones por finalidad.
+- Ingesta de videos previamente grabados y aportados por espectadores.
+- Validación del contenido antes de su almacenamiento.
+- Conservación del archivo original.
+- Registro de `MEDIA_ASSET` con procedencia `SPECTATOR_UPLOAD`.
+- Asociación del activo con su participación.
+- Compensación ante fallos durante la ingesta.
+
+La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY`.
+
+### Verificación
+
+Suite automatizada: 60 pruebas aprobadas.
+
+### Próxima etapa
+
+Interfaz web para iniciar una participación mediante QR y cargar un video desde un dispositivo móvil.
