@@ -149,8 +149,31 @@ Describe las características técnicas reales del archivo audiovisual.
 | `height` | Integer | Sí | Mayor que cero |
 | `frame_rate_numerator` | Integer | Sí | Mayor que cero |
 | `frame_rate_denominator` | Integer | Sí | Mayor que cero |
+| `pixel_format` | String nullable | No | Formato de píxel detectado, cuando esté disponible |
+| `bit_depth` | Integer nullable | No | Profundidad de bits por componente, mayor que cero cuando esté informada |
+| `display_rotation_degrees` | Integer | Sí | Rotación residual de presentación: 0, 90, 180 o 270 grados, admitiendo valores negativos equivalentes |
+| `sample_aspect_ratio_numerator` | Integer nullable | No | Numerador del SAR; mayor que cero cuando está informado |
+| `sample_aspect_ratio_denominator` | Integer nullable | No | Denominador del SAR; mayor que cero cuando está informado |
 
 La frecuencia de cuadros se representa mediante la relación entre numerador y denominador, evitando perder precisión en frecuencias fraccionarias.
+
+La ausencia de pixel_format o bit_depth representa información no disponible, no un valor predeterminado. Los procesos que requieran verificar un perfil de normalización deberán comprobar que esos datos estén presentes. display_rotation_degrees representa la rotación residual de presentación indicada por los metadatos del archivo.
+
+La relación de aspecto de píxel (SAR) se representa mediante `sample_aspect_ratio_numerator` y `sample_aspect_ratio_denominator`. Ambos atributos deben estar informados conjuntamente como enteros positivos o ser nulos conjuntamente cuando la información no esté disponible. El valor `1/1` representa píxeles cuadrados.
+
+La relación de aspecto de presentación (DAR) se calcula mediante:
+
+\[
+DAR = \frac{width}{height} \times
+\frac{sample\_aspect\_ratio\_numerator}
+     {sample\_aspect\_ratio\_denominator}
+\]
+
+El cálculo debe utilizar aritmética racional exacta (`Fraction`), evitando conversiones a punto flotante.
+
+SAR y DAR no son intercambiables: el primero describe la proporción de los píxeles y el segundo la proporción de la imagen presentada. Para verificar la conservación de la relación de aspecto durante la normalización se comparan los valores DAR del original y del resultado.
+
+Si el SAR de origen no está disponible, no puede verificarse estrictamente esa conservación.
 
 **AudioStreamMetadata**
 
@@ -192,6 +215,54 @@ Representa una producción audiovisual asociada a una función.
 - Genera uno o varios MEDIA_ASSET como resultados.
 
 La relación con los medios deberá permitir incorporar posteriormente el rol de cada archivo y los parámetros de composición.
+
+### 2.9 NORMALIZATION_PROFILE
+
+Representa una configuración inmutable y versionada de normalización audiovisual.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `profile_id` | String | Sí | Identificador no vacío |
+| `version` | String | Sí | Versión no vacía |
+| `container` | String | Sí | Contenedor de salida |
+| `video_codec` | String | Sí | Códec de video |
+| `pixel_format` | String | Sí | Formato de píxel |
+| `bit_depth` | Integer | Sí | Mayor que cero |
+| `max_width` | Integer | Sí | Mayor que cero |
+| `max_height` | Integer | Sí | Mayor que cero |
+| `max_frame_rate` | Fraction | Sí | Mayor que cero |
+| `audio_codec` | String nullable | No | Códec de audio requerido, si se configura |
+| `audio_sample_rate_hz` | Integer nullable | No | Frecuencia de muestreo, si se configura |
+| `orientation_policy` | String | Sí | Política de orientación admitida |
+| `scaling_policy` | String | Sí | Política de escalado admitida |
+
+**Restricciones:**
+- La combinación `profile_id` + `version` identifica una configuración concreta.
+- Los perfiles son inmutables.
+- Una modificación de parámetros requiere una nueva versión.
+- `audio_codec` y `audio_sample_rate_hz` deben estar presentes conjuntamente o ausentes conjuntamente.
+- Si el perfil no configura audio, no establece requisitos sobre la pista de audio.
+- Si el perfil configura audio y el original contiene una pista de audio, la salida deberá cumplir esos parámetros.
+- La política de orientación aplica la orientación indicada por los metadatos de origen.
+- La política de escalado conserva la relación de aspecto y no permite ampliación artificial.
+
+### 2.10 NORMALIZATION_RESULT
+
+Representa el resultado técnico de una transformación audiovisual.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `content` | Bytes | Sí | Contenido transformado no vacío |
+| `source_metadata` | MediaTechnicalMetadata | Sí | Metadatos inspeccionados del original |
+| `output_metadata` | MediaTechnicalMetadata | Sí | Metadatos inspeccionados del resultado |
+
+**Restricciones:**
+- El resultado contiene el contenido transformado y los metadatos técnicos de origen y salida.
+- No representa un MEDIA_ASSET ni tiene identidad persistente propia.
+- No almacena archivos ni registra asociaciones.
+- No determina por sí mismo si la salida cumple el perfil.
+- La validación de conformidad corresponde al servicio de aplicación.
+- Un resultado no conforme no debe registrarse como activo normalizado.
 
 ## 3. Relaciones principales
 

@@ -139,8 +139,25 @@ Criterios:
 Los metadatos técnicos comprenden:
 - Contenedor.
 - Duración.
-- Códec, dimensiones y frecuencia de cuadros de video.
+- Códec, dimensiones, frecuencia de cuadros, formato de píxel, profundidad de bits y rotación residual de presentación del video.
 - Códec y frecuencia de muestreo de audio, cuando exista una pista de audio.
+
+Aclaraciones sobre los metadatos de video:
+- pixel_format y bit_depth pueden ser nulos cuando la fuente de inspección no proporciona esa información. Su ausencia no implica un valor predeterminado.
+- display_rotation_degrees representa la rotación residual indicada por los metadatos de presentación del archivo. Sus valores admitidos son 0, 90, 180, 270, -90, -180 y -270.
+- `sample_aspect_ratio_numerator` y `sample_aspect_ratio_denominator` representan conjuntamente la relación de aspecto de los píxeles (SAR). Ambos deben estar informados como enteros positivos o ambos deben ser nulos cuando la información no esté disponible.
+- Un SAR de `1/1` representa píxeles cuadrados.
+- La relación de aspecto de presentación (DAR) se obtiene combinando las dimensiones del video con su SAR:
+
+  \[
+  DAR = \frac{width}{height} \times
+  \frac{sample\_aspect\_ratio\_numerator}
+       {sample\_aspect\_ratio\_denominator}
+  \]
+
+- SAR y DAR representan propiedades diferentes. La conservación de la relación de aspecto de la imagen durante la normalización debe evaluarse comparando el DAR del original con el del resultado, y no únicamente sus dimensiones.
+- Cuando el SAR de origen no está disponible, no puede verificarse estrictamente la conservación del DAR.
+- Los procesos que deban verificar el cumplimiento de un perfil de normalización tendrán que comprobar que el formato de píxel y la profundidad de bits estén informados.
 
 Todo archivo que tenga metadatos técnicos debe contar con información de video. La información de audio es opcional.
 
@@ -176,6 +193,32 @@ Una producción:
 Los archivos de entrada y salida se representan mediante `MEDIA_ASSET`.
 
 La relación entre producción y medios deberá permitir registrar posteriormente el papel de cada medio, su orden y los parámetros de composición utilizados.
+
+### 4.9 Normalización audiovisual
+
+La normalización utiliza dos contratos independientes:
+
+**NORMALIZATION_PROFILE**
+
+Define una configuración inmutable y versionada. Establece el contenedor, los parámetros de video, los límites dimensionales y temporales, los requisitos de audio cuando correspondan y las políticas de orientación y escalado.
+
+**NORMALIZATION_RESULT**
+
+Contiene los bytes transformados y los metadatos técnicos inspeccionados del archivo original y del resultado.
+
+**MEDIA_NORMALIZER**
+
+Es un puerto de aplicación que define la operación de normalización. Recibe el contenido original y un `NORMALIZATION_PROFILE`, y devuelve un `NORMALIZATION_RESULT`.
+
+El normalizador no almacena archivos, registra activos ni determina la conformidad del resultado. La inspección técnica necesaria para producir los metadatos forma parte de su implementación.
+
+La aplicación verifica que los metadatos de salida cumplan el perfil solicitado. Solo después de esa validación podrá crear un nuevo `MEDIA_ASSET`, registrar su procedencia mediante `derived_from` y guardar la versión del perfil aplicado.
+
+La aplicación verifica que los metadatos de salida cumplan el perfil solicitado. Esta verificación incluye la conservación de la relación de aspecto de presentación (DAR), calculada a partir de las dimensiones y del SAR de origen y salida. Los cálculos de estas relaciones deben conservar la precisión racional, sin conversiones intermedias a punto flotante.
+
+Solo después de esa validación podrá crear un nuevo `MEDIA_ASSET`, registrar su procedencia mediante `derived_from` y guardar la versión del perfil aplicado.
+
+El original permanece inmutable. Un error de normalización no invalida ni elimina una ingesta original exitosa.
 
 ## 5. Modelo temporal
 
