@@ -1,0 +1,68 @@
+from typing import Protocol
+from uuid import UUID
+
+from event_media_platform.domain.entities import (
+    Authorization,
+    MediaAsset,
+    Participation,
+)
+
+class FunctionReader(Protocol):
+    def exists(self, function_id: UUID) -> bool:
+        ...
+
+
+class ParticipationRepository(Protocol):
+    def add(self, participation: Participation) -> None:
+        ...
+
+    def get(self, participation_id: UUID) -> Participation | None:
+        ...
+
+    def delete(self, media_asset_id: UUID) -> None:
+        ...
+
+
+class AuthorizationRepository(Protocol):
+    def add(self, authorization: Authorization) -> None:
+        ...
+
+    def get_by_participation(
+        self,
+        participation_id: UUID,
+    ) -> list[Authorization]:
+        ...
+
+class MediaAssetRepository(Protocol):
+    def add(self, media_asset: MediaAsset) -> None:
+        ...
+
+    def get(self, media_asset_id: UUID) -> MediaAsset | None:
+        ...
+
+
+class MediaStorage(Protocol):
+    def store(self, media_asset_id: UUID, content: bytes) -> None:
+        ...
+
+    def retrieve(self, media_asset_id: UUID) -> bytes | None:
+        ...
+
+    def delete(self, media_asset_id: UUID) -> None:
+        ...
+
+
+class ParticipationMediaRepository(Protocol):
+    def associate(
+        self,
+        participation_id: UUID,
+        media_asset_id: UUID,
+    ) -> None:
+        ...
+
+    def dissociate(
+        self,
+        participation_id: UUID,
+        media_asset_id: UUID,
+    ) -> None:
+        ...
