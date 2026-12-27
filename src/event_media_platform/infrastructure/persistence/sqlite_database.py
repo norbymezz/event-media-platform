@@ -90,6 +90,66 @@ CREATE TABLE IF NOT EXISTS authorizations (
 CREATE INDEX IF NOT EXISTS
     ix_authorizations_participation
 ON authorizations (participation_id);
+
+CREATE TABLE IF NOT EXISTS media_assets (
+    id TEXT PRIMARY KEY,
+    provenance TEXT NOT NULL
+        CHECK (length(trim(provenance)) > 0),
+    created_at TEXT NOT NULL,
+    technical_metadata_json TEXT,
+    normalization_profile_id TEXT,
+    normalization_profile_version TEXT,
+
+    CHECK (
+        (normalization_profile_id IS NULL
+         AND normalization_profile_version IS NULL)
+        OR
+        (normalization_profile_id IS NOT NULL
+         AND normalization_profile_version IS NOT NULL)
+    )
+);
+
+CREATE TABLE IF NOT EXISTS media_asset_derivations (
+    media_asset_id TEXT NOT NULL,
+    source_media_asset_id TEXT NOT NULL,
+    position INTEGER NOT NULL
+        CHECK (position >= 0),
+
+    PRIMARY KEY (media_asset_id, source_media_asset_id),
+    UNIQUE (media_asset_id, position),
+    CHECK (media_asset_id <> source_media_asset_id),
+
+    FOREIGN KEY (media_asset_id)
+        REFERENCES media_assets(id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (source_media_asset_id)
+        REFERENCES media_assets(id)
+        ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS
+    ix_media_asset_derivations_source
+ON media_asset_derivations (source_media_asset_id);
+
+CREATE TABLE IF NOT EXISTS participation_media_assets (
+    participation_id TEXT NOT NULL,
+    media_asset_id TEXT NOT NULL,
+
+    PRIMARY KEY (participation_id, media_asset_id),
+
+    FOREIGN KEY (participation_id)
+        REFERENCES participations(id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (media_asset_id)
+        REFERENCES media_assets(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS
+    ix_participation_media_assets_media_asset
+ON participation_media_assets (media_asset_id);
 """
 
 

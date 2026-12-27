@@ -20,7 +20,7 @@ Plataforma modular para capturar, sincronizar, componer y distribuir contenido a
 
 ## Estado de implementación
 
-El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre funciones, mesas, participaciones y autorizaciones. También existe una aplicación web Flask y un punto de entrada ejecutable para iniciar el flujo de participación desde dispositivos conectados a la red.
+El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre funciones, mesas, participaciones, autorizaciones y activos audiovisuales con sus relaciones de derivación. También existe una aplicación web Flask y un punto de entrada ejecutable para iniciar el flujo de participación desde dispositivos conectados a la red.
 
 ### Funcionalidades de dominio y aplicación
 
@@ -36,7 +36,7 @@ El modelo conceptual y lógico, los contratos y varios servicios de aplicación 
 - Validación del contenido antes de su almacenamiento.
 - Conservación del archivo original.
 - Registro de `MEDIA_ASSET` con procedencia `SPECTATOR_UPLOAD`.
-- Asociación del activo con su participación.
+- Asociación N:M entre activos audiovisuales y participaciones.
 - Compensación ante fallos durante la ingesta.
 - Normalización y validación audiovisual mediante perfiles identificados y versionados.
 
@@ -63,6 +63,8 @@ La infraestructura SQLite implementa persistencia para:
 - Mesas y su habilitación por función.
 - Participaciones y sus reemplazos.
 - Autorizaciones e historial de decisiones.
+- Activos audiovisuales y relaciones ordenadas de derivación.
+- Asociaciones N:M entre participaciones y activos audiovisuales.
 
 Incluye:
 
@@ -79,7 +81,7 @@ Incluye:
 
 Las pruebas automatizadas incluyen una prueba concurrente de escritura de autorizaciones con ocho workers y ocho decisiones por worker.
 
-La persistencia de activos audiovisuales y de resultados de normalización todavía requiere completar su integración.
+La persistencia de activos audiovisuales, sus relaciones de derivación y su asociación N:M con participaciones está implementada. El almacenamiento físico de archivos y la persistencia de resultados de normalización todavía están pendientes.
 
 ### Interfaz web y punto de entrada
 
@@ -163,7 +165,7 @@ python -m pip install -r requirements-dev.txt
 
 ## Verificación automatizada
 
-Última ejecución registrada de la suite automatizada: **248 pruebas aprobadas**.
+Última ejecución registrada de la suite automatizada: **271 pruebas aprobadas**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 

@@ -170,6 +170,9 @@ class SQLiteDatabaseTests(unittest.TestCase):
                 "function_tables",
                 "participations",
                 "authorizations",
+                "media_assets",
+                "media_asset_derivations",
+                "participation_media_assets",
             }.issubset(tables)
         )
 
