@@ -20,7 +20,7 @@ Plataforma modular para capturar, sincronizar, componer y distribuir contenido a
 
 ## Estado de implementación
 
-El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre actualmente funciones, mesas y participaciones. También existe una primera interfaz web Flask para iniciar y reemplazar participaciones.
+El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre actualmente funciones, mesas y participaciones. También existe una aplicación web Flask y un punto de entrada ejecutable para iniciar el flujo de participación desde dispositivos conectados a la red.
 
 ### Funcionalidades de dominio y aplicación
 
@@ -46,9 +46,11 @@ El modelo conceptual y lógico, los contratos y varios servicios de aplicación 
 Se contemplan dos finalidades independientes:
 
 - `INDIVIDUAL_DELIVERY`: permite procesar y entregar el video individualmente.
-- `PUBLICATION`: permite utilizar el contenido en publicaciones páblicas.
+- `PUBLICATION`: permite utilizar el contenido en publicaciones públicas.
 
 La autorización para una finalidad no implica autorización para la otra. Una denegación posterior prevalece sobre una concesión anterior para la misma finalidad.
+
+Los servicios de dominio y aplicación contemplan el registro y la consulta de estas decisiones. Su integración con la interfaz web y el flujo de consentimiento del espectador todavía está pendiente.
 
 La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente.
 
@@ -69,7 +71,7 @@ Incluye:
 
 La persistencia concreta de otras entidades todavía no está implementada. La verificación mediante pruebas de concurrencia real sigue pendiente.
 
-### Interfaz web
+### Interfaz web y punto de entrada
 
 La aplicación Flask permite:
 
@@ -84,7 +86,45 @@ La aplicación Flask permite:
 
 La fábrica `create_app` recibe los repositorios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
 
-Todavía no existe un punto de entrada ejecutable que inicialice la base de datos, aprovisione la función y las mesas y arranque el servidor. Tampoco está implementada la generación de códigos QR ni se han realizado pruebas con dispositivos móviles reales.
+El módulo ejecutable `event_media_platform.presentation.web.run`:
+
+- Lee la configuración desde variables de entorno.
+- Inicializa SQLite.
+- Aprovisiona de forma idempotente la función y sus mesas.
+- Construye la aplicación web con los repositorios persistentes.
+- Inicia el servidor Flask.
+
+Variables de entorno principales:
+
+- `EVENT_MEDIA_FUNCTION_ID`: identificador UUID de la función.
+- `EVENT_MEDIA_SHOW_SCRIPT_ID`: identificador del guion del espectáculo.
+- `EVENT_MEDIA_SCHEDULED_AT`: fecha y hora ISO 8601 con zona horaria.
+- `EVENT_MEDIA_SECRET_KEY`: clave secreta para firmar las sesiones.
+- `EVENT_MEDIA_DATABASE_PATH`: ruta de la base SQLite; por defecto `instance/event-media.sqlite3`.
+- `EVENT_MEDIA_TABLE_REFERENCES`: referencias de mesas separadas por comas; por defecto `Mesa 1,Mesa 2`.
+- `EVENT_MEDIA_HOST`: dirección de escucha; por defecto `0.0.0.0`.
+- `EVENT_MEDIA_PORT`: puerto HTTP; por defecto `5000`.
+- `EVENT_MEDIA_SECURE_COOKIE`: habilita el atributo Secure de la cookie; debe activarse cuando la aplicación se sirve mediante HTTPS.
+- `EVENT_MEDIA_DEBUG`: activa o desactiva el modo de depuración.
+
+La clave secreta y el identificador de función deben mantenerse estables entre reinicios de una misma función. La base SQLite local se almacena en `instance/`, directorio excluido del control de versiones.
+
+La aplicación se ejecutó y probó en una red local desde dos teléfonos y dos mesas diferentes. Se verificaron:
+
+- El acceso a las páginas de ambas mesas.
+- El registro de participaciones.
+- La persistencia de las participaciones entre recargas.
+- La detección de participaciones vigentes.
+- El reemplazo explícito de una participación anterior.
+- La independencia entre las participaciones de ambos dispositivos y mesas.
+
+Estas pruebas funcionales no sustituyen las pruebas de concurrencia real ni verifican todavía el uso de códigos QR físicos.
+
+### Códigos QR
+
+El criterio funcional está definido: el QR identifica la mesa, no la función. El servidor determina la función activa al iniciar la participación, lo que permite reutilizar el mismo QR entre funciones.
+
+La generación, administración e impresión de los códigos QR todavía no están implementadas ni verificadas.
 
 ## Dependencias e instalación
 
@@ -101,19 +141,31 @@ python -m pip install -r requirements-dev.txt
 
 ## Verificación
 
-Última ejecución de la suite automatizada: **216 tests aprobados y 25 subtests aprobados**.
+Última ejecución de la suite automatizada: **222 tests aprobados**.
 
-## Demostración inicial prevista
+Para ejecutar las pruebas desde la raíz del repositorio:
 
-La primera demostración funcional comprende:
+```powershell
+$env:PYTHONPATH = "src"
+python -m unittest discover -s tests -v
+```
 
-- Una función activa.
-- Dos mesas.
-- Un código QR permanente por mesa.
+## Demostración funcional realizada
+
+La demostración comprobó:
+
+- Una instancia del servidor con una función activa.
+- Dos mesas independientes.
 - Dos dispositivos móviles reales.
+- Acceso desde la red local.
+- Registro de una participación por navegador y mesa.
+- Persistencia de la participación al recargar la página.
+- Detección de una participación vigente al intentar iniciar otra.
+- Reemplazo explícito de la participación anterior.
+- Independencia entre las participaciones de los dos dispositivos.
 
-El QR identifica la mesa, no la función. La función activa se determina en el servidor al iniciar la participación. Este criterio permite reutilizar los códigos QR entre funciones.
+El QR permanente por mesa forma parte del criterio de diseño, pero todavía no se generó ni se probó físicamente.
 
 ## Próxima etapa
 
-Completar el punto de entrada ejecutable de Flask: configuración de SQLite, provisión inicial idempotente de la función y sus mesas, construcción de la aplicación y arranque del servidor. Después se incorporarán los códigos QR y se validará el flujo desde dispositivos móviles reales.
+Integrar el flujo de autorizaciones con la interfaz web y el consentimiento del espectador, manteniendo separadas las finalidades `INDIVIDUAL_DELIVERY` y `PUBLICATION`. Después, avanzar con la entrega individual, las reglas de publicación y la generación y validación de los códigos QR. Las pruebas de concurrencia real deberán incorporarse como parte de la validación de la persistencia.

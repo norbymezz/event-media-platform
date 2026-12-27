@@ -1,0 +1,92 @@
+﻿import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from event_media_platform.infrastructure.persistence.sqlite_database import (
+    SQLiteDatabase,
+)
+from event_media_platform.infrastructure.persistence.sqlite_function_repository import (
+    SQLiteFunctionRepository,
+)
+from event_media_platform.presentation.web.run import (
+    create_app_from_environment,
+)
+
+
+class WebRunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.database_path = (
+            Path(self.temporary_directory.name) / "instance" / "test.sqlite3"
+        )
+
+        self.function_id = uuid4()
+
+        self.settings = {
+            "EVENT_MEDIA_FUNCTION_ID": str(self.function_id),
+            "EVENT_MEDIA_SHOW_SCRIPT_ID": "show-script-test",
+            "EVENT_MEDIA_SCHEDULED_AT": "2030-01-01T20:00:00+00:00",
+            "EVENT_MEDIA_SECRET_KEY": "test-secret-key",
+            "EVENT_MEDIA_DATABASE_PATH": str(self.database_path),
+        }
+
+    def tearDown(self):
+        self.temporary_directory.cleanup()
+
+    def test_runner_initializes_database_and_provisions_function(self):
+        app = create_app_from_environment(self.settings)
+
+        self.assertTrue(self.database_path.exists())
+        self.assertEqual(
+            app.config["EVENT_MEDIA_ACTIVE_FUNCTION_ID"],
+            self.function_id,
+        )
+
+        database = SQLiteDatabase(self.database_path)
+        functions = SQLiteFunctionRepository(database)
+
+        self.assertTrue(functions.exists(self.function_id))
+        self.assertEqual(
+            functions.list_enabled_tables(self.function_id),
+            ["Mesa 1", "Mesa 2"],
+        )
+
+    def test_runner_is_idempotent_across_restarts(self):
+        first_app = create_app_from_environment(self.settings)
+        second_app = create_app_from_environment(self.settings)
+
+        self.assertEqual(
+            first_app.config["EVENT_MEDIA_DATABASE_PATH"],
+            second_app.config["EVENT_MEDIA_DATABASE_PATH"],
+        )
+
+        database = SQLiteDatabase(self.database_path)
+        functions = SQLiteFunctionRepository(database)
+
+        self.assertTrue(functions.exists(self.function_id))
+        self.assertEqual(
+            functions.list_enabled_tables(self.function_id),
+            ["Mesa 1", "Mesa 2"],
+        )
+
+    def test_runner_rejects_missing_required_settings(self):
+        settings = dict(self.settings)
+        del settings["EVENT_MEDIA_SECRET_KEY"]
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "EVENT_MEDIA_SECRET_KEY",
+        ):
+            create_app_from_environment(settings)
+
+    def test_runner_rejects_datetime_without_timezone(self):
+        settings = dict(self.settings)
+        settings["EVENT_MEDIA_SCHEDULED_AT"] = "2030-01-01T20:00:00"
+
+        with self.assertRaisesRegex(ValueError, "timezone"):
+            create_app_from_environment(settings)
+
+
+if __name__ == "__main__":
+    unittest.main()
