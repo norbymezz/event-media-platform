@@ -1,4 +1,6 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import tempfile
 import unittest
 from contextlib import closing
@@ -111,6 +113,67 @@ class SQLiteAuthorizationRepositoryTests(unittest.TestCase):
             [1, 2, 3],
         )
 
+    def test_concurrent_writes_generate_continuous_sequences(self):
+        """Verify concurrent writers preserve every decision and sequence."""
+        worker_count = 8
+        writes_per_worker = 8
+        start_barrier = Barrier(worker_count)
+
+        def write_decisions(worker_index):
+            # Synchronize the workers so their database writes overlap.
+            start_barrier.wait(timeout=10)
+
+            results = []
+            for decision_index in range(writes_per_worker):
+                results.append(
+                    self.record(
+                        purpose="INDIVIDUAL_DELIVERY",
+                        granted=((worker_index + decision_index) % 2 == 0),
+                    )
+                )
+            return results
+
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [
+                executor.submit(write_decisions, worker_index)
+                for worker_index in range(worker_count)
+            ]
+
+            decisions = [
+                decision
+                for future in futures
+                for decision in future.result()
+            ]
+
+        expected_count = worker_count * writes_per_worker
+
+        self.assertEqual(len(decisions), expected_count)
+
+        sequences = sorted(
+            decision.decision_sequence
+            for decision in decisions
+        )
+
+        self.assertEqual(
+            sequences,
+            list(range(1, expected_count + 1)),
+        )
+
+        persisted = self.authorizations.get_by_participation(
+            self.participation.id
+        )
+
+        self.assertEqual(len(persisted), expected_count)
+        self.assertEqual(
+            [decision.decision_sequence for decision in persisted],
+            list(range(1, expected_count + 1)),
+        )
+
+        self.assertEqual(
+            {decision.id for decision in decisions},
+            {decision.id for decision in persisted},
+        )
+
     def test_sequences_are_independent_between_purposes(self):
         individual = self.record(
             purpose="INDIVIDUAL_DELIVERY",
@@ -210,6 +273,7 @@ class SQLiteAuthorizationRepositoryTests(unittest.TestCase):
             ),
             [],
         )
+
     def test_foreign_key_prevents_deleting_participation_with_history(self):
         self.record()
 

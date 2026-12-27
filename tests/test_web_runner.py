@@ -1,3 +1,4 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,9 @@ from event_media_platform.infrastructure.persistence.sqlite_database import (
 )
 from event_media_platform.infrastructure.persistence.sqlite_function_repository import (
     SQLiteFunctionRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_participation_repository import (
+    SQLiteParticipationRepository,
 )
 from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
     SQLiteAuthorizationRepository,
@@ -58,6 +62,72 @@ class WebRunnerTests(unittest.TestCase):
         self.assertEqual(
             authorizations.get_by_participation(uuid4()),
             [],
+        )
+
+    def test_runner_supports_participation_and_authorization_http_flow(self):
+        """Verify the runner wires persistent repositories into Flask routes."""
+        app = create_app_from_environment(self.settings)
+        app.config["TESTING"] = True
+        client = app.test_client()
+
+        # Open the table page to establish the browser session and CSRF token.
+        page = client.get("/mesa/Mesa 1")
+        self.assertEqual(page.status_code, 200)
+
+        match = re.search(
+            rb'name="csrf_token" value="([^"]+)"',
+            page.data,
+        )
+        self.assertIsNotNone(match)
+        csrf_token = match.group(1).decode()
+
+        # Create a participation through the public HTTP endpoint.
+        response = client.post(
+            "/mesa/Mesa 1/participar",
+            data={"csrf_token": csrf_token},
+        )
+        self.assertEqual(response.status_code, 200)
+
+        with client.session_transaction() as browser_session:
+            browser_reference = browser_session["browser_reference"]
+
+        database = SQLiteDatabase(self.database_path)
+        participations = SQLiteParticipationRepository(database)
+        authorizations = SQLiteAuthorizationRepository(database)
+
+        participation = participations.find_current(
+            browser_reference,
+            self.function_id,
+            "Mesa 1",
+        )
+        self.assertIsNotNone(participation)
+
+        # Record independent decisions through the HTTP authorization route.
+        for purpose, decision in (
+            ("INDIVIDUAL_DELIVERY", "grant"),
+            ("PUBLICATION", "deny"),
+        ):
+            response = client.post(
+                f"/participaciones/{participation.id}/autorizaciones/{purpose}",
+                data={
+                    "csrf_token": csrf_token,
+                    "decision": decision,
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+
+        history = authorizations.get_by_participation(participation.id)
+
+        self.assertEqual(len(history), 2)
+        self.assertEqual(
+            {
+                item.purpose: item.granted
+                for item in history
+            },
+            {
+                "INDIVIDUAL_DELIVERY": True,
+                "PUBLICATION": False,
+            },
         )
 
     def test_runner_is_idempotent_across_restarts(self):
