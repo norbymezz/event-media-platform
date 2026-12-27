@@ -53,7 +53,7 @@ La interfaz web permite registrar ambas decisiones mediante acciones independien
 
 Las decisiones se vinculan exclusivamente con la participación correspondiente. Al reemplazar una participación, las autorizaciones anteriores permanecen en su historial y no se transfieren a la nueva.
 
-La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente.
+La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente. El servicio de aplicación admite la recepción mediante un flujo reposicionable (`ingest_stream`), además de conservar la interfaz compatible para contenido recibido como `bytes`.
 
 ### Persistencia SQLite
 
@@ -117,7 +117,7 @@ La validación comprueba:
 - Que las pistas de audio sean opcionales.
 - Que una imagen adjunta (`attached_pic`), como la portada de un archivo de audio, no se considere una pista de video válida.
 
-El validador escribe temporalmente el contenido recibido para que FFprobe pueda inspeccionarlo. El archivo temporal se elimina después de la operación, incluso cuando la validación falla.
+El validador admite tanto contenido en memoria como flujos (`validate_stream`). En el segundo caso, copia el contenido a un archivo temporal por bloques de 1 MiB para que FFprobe pueda inspeccionarlo sin cargar el archivo completo en memoria. El archivo temporal se elimina después de la operación, incluso cuando la validación falla.
 
 La ejecución de FFprobe tiene un timeout configurable. Los errores de ejecución, los archivos inválidos y la ausencia de una pista de video producen un error de validación.
 
@@ -125,7 +125,7 @@ Esta validación comprueba la estructura reconocida por FFprobe, pero no garanti
 
 FFprobe es un ejecutable externo y debe estar disponible en el `PATH` del sistema. No se incorpora una dependencia Python para FFmpeg.
 
-El adaptador está implementado y probado, pero todavía no está integrado en el flujo web de carga de archivos.
+El adaptador está implementado y probado. La validación por streaming está integrada en el servicio de ingesta de aplicación, pero todavía no existe un endpoint HTTP que reciba archivos desde los dispositivos móviles y conecte esa transferencia con el servicio.
 
 ### Interfaz web y punto de entrada
 
@@ -211,13 +211,13 @@ FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema
 
 ## Verificación automatizada
 
-Última ejecución registrada de la suite automatizada: **299 pruebas aprobadas**.
+Última ejecución registrada de la suite automatizada: **303 pruebas aprobadas y 31 subtests aprobados**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -m unittest discover -s tests -v
+python -m pytest -q
 ```
 
 ### Verificación real de FFprobe
@@ -235,11 +235,10 @@ Resultado: **4 de 4 casos correctos**.
 
 ## Próximas tareas
 
-1. Implementar el endpoint HTTP de carga de archivos desde dispositivos móviles.
-2. Integrar el almacenamiento físico y la validación FFprobe en el flujo de ingesta.
-3. Verificar la transferencia, integridad y asociación de archivos con las participaciones.
-4. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
-5. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
-6. Implementar la generación y validación de códigos QR físicos.
+1. Implementar el endpoint HTTP de carga de archivos desde dispositivos móviles e integrarlo con el servicio de ingesta por streaming.
+2. Verificar la transferencia, integridad y asociación de archivos con las participaciones.
+3. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
+4. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
+5. Implementar la generación y validación de códigos QR físicos.
 
 El reinicio del entorno de demostración todavía no está implementado. Su alcance previsto es eliminar los datos de participaciones y autorizaciones de prueba, conservando la función y las mesas configuradas.

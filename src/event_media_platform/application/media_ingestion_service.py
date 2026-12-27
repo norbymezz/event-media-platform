@@ -1,6 +1,8 @@
+"""Coordinación de la ingesta de originales aportados por espectadores."""
 
 from datetime import datetime, timezone
-from typing import Callable
+from io import BytesIO
+from typing import BinaryIO, Callable
 from uuid import UUID, uuid4
 
 from event_media_platform.application.authorization_service import (
@@ -17,6 +19,8 @@ from event_media_platform.domain.entities import MediaAsset
 
 
 class MediaIngestionError(RuntimeError):
+    """Fallo de ingesta que conserva el error original y los de compensación."""
+
     def __init__(
         self,
         message: str,
@@ -29,6 +33,8 @@ class MediaIngestionError(RuntimeError):
 
 
 class MediaIngestionService:
+    """Valida, almacena y registra originales asociados a una participación."""
+
     def __init__(
         self,
         participations: ParticipationRepository,
@@ -50,6 +56,43 @@ class MediaIngestionService:
         participation_id: UUID,
         content: bytes,
     ) -> MediaAsset:
+        """Conserva la interfaz anterior basada en bytes.
+
+        La implementación delega en la ruta de streaming para mantener
+        una única secuencia de validación, almacenamiento y compensación.
+        """
+        if not isinstance(content, bytes):
+            raise TypeError("Media content must be bytes")
+
+        return self.ingest_stream(
+            participation_id,
+            BytesIO(content),
+        )
+
+    def ingest_stream(
+        self,
+        participation_id: UUID,
+        source: BinaryIO,
+    ) -> MediaAsset:
+        """Ingiere un flujo reposicionable sin cargar el original completo.
+
+        El flujo se valida desde el inicio y luego se reposiciona antes
+        de almacenarlo. Se requiere seek(0) para poder realizar ambas
+        operaciones sobre el mismo contenido.
+
+        La persistencia del archivo, el activo y su asociación se coordina
+        mediante compensaciones; no constituye una transacción distribuida.
+        """
+        if not callable(getattr(source, "read", None)):
+            raise TypeError("Media source must provide read()")
+
+        try:
+            source.seek(0)
+        except (AttributeError, OSError, ValueError) as error:
+            raise ValueError(
+                "Media source must be seekable and support seek(0)"
+            ) from error
+
         participation = self._participations.get(participation_id)
 
         if participation is None:
@@ -64,7 +107,14 @@ class MediaIngestionService:
                 "Individual delivery is not authorized"
             )
 
-        self._validator.validate(content)
+        self._validator.validate_stream(source)
+
+        try:
+            source.seek(0)
+        except (AttributeError, OSError, ValueError) as error:
+            raise ValueError(
+                "Media source could not be repositioned after validation"
+            ) from error
 
         media_asset = MediaAsset(
             id=uuid4(),
@@ -73,7 +123,7 @@ class MediaIngestionService:
         )
 
         try:
-            self._storage.store(media_asset.id, content)
+            self._storage.store_stream(media_asset.id, source)
         except Exception as error:
             self._raise_failure(
                 "Media storage failed",
@@ -120,6 +170,7 @@ class MediaIngestionService:
         cause: Exception,
         compensations: tuple[Callable[[], None], ...],
     ) -> None:
+        """Ejecuta compensaciones en orden inverso y se detiene ante un fallo."""
         compensation_errors = []
 
         for compensation in compensations:

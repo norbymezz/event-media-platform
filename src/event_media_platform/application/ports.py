@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import BinaryIO, Protocol
 from uuid import UUID
 from datetime import datetime
 
@@ -132,8 +132,26 @@ class MediaAssetRepository(Protocol):
         ...
 
 
+class StorageReceipt(Protocol):
+    """Resultado verificable de almacenar un medio original."""
+
+    size_bytes: int
+    sha256: str
+
+
 class MediaStorage(Protocol):
+    """Puerto para conservar originales mediante bytes o flujos binarios."""
+
     def store(self, media_asset_id: UUID, content: bytes) -> None:
+        """Almacena contenido recibido íntegramente en memoria."""
+        ...
+
+    def store_stream(
+        self,
+        media_asset_id: UUID,
+        source: BinaryIO,
+    ) -> StorageReceipt:
+        """Almacena un flujo y devuelve tamaño y huella SHA-256."""
         ...
 
     def retrieve(self, media_asset_id: UUID) -> bytes | None:
@@ -162,5 +180,12 @@ class ParticipationMediaRepository(Protocol):
 
 
 class MediaContentValidator(Protocol):
+    """Puerto para validar contenido audiovisual sin exigir carga en memoria."""
+
     def validate(self, content: bytes) -> None:
+        """Valida contenido ya disponible en memoria."""
+        ...
+
+    def validate_stream(self, source: BinaryIO) -> None:
+        """Valida un flujo binario consumiéndolo por bloques."""
         ...

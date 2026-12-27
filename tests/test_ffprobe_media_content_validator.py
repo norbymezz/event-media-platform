@@ -1,6 +1,7 @@
 import json
 import subprocess
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -116,6 +117,40 @@ class FFprobeMediaContentValidatorTests(unittest.TestCase):
                 "empty",
             ):
                 self.validator.validate(b"")
+
+        run.assert_not_called()
+
+    @patch(
+        "event_media_platform.infrastructure.media."
+        "ffprobe_media_content_validator.subprocess.run"
+    )
+    def test_validates_binary_stream(self, run):
+        run.return_value = completed_process()
+        inspected_paths = []
+
+        def inspect_file(command, **kwargs):
+            path = Path(command[-1])
+            inspected_paths.append(path)
+            self.assertEqual(path.read_bytes(), self.content)
+            return completed_process()
+
+        run.side_effect = inspect_file
+
+        self.validator.validate_stream(BytesIO(self.content))
+
+        self.assertEqual(len(inspected_paths), 1)
+        self.assertFalse(inspected_paths[0].exists())
+
+    def test_rejects_empty_stream_without_running_ffprobe(self):
+        with patch(
+            "event_media_platform.infrastructure.media."
+            "ffprobe_media_content_validator.subprocess.run"
+        ) as run:
+            with self.assertRaisesRegex(
+                MediaContentValidationError,
+                "empty",
+            ):
+                self.validator.validate_stream(BytesIO(b""))
 
         run.assert_not_called()
 

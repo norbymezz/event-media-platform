@@ -1,5 +1,7 @@
 
 import unittest
+from io import BytesIO
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -40,6 +42,9 @@ class FakeMediaContentValidator:
         if self.error:
             raise self.error
 
+    def validate_stream(self, source):
+        self.validate(source.read())
+
 
 class FakeMediaStorage:
     def __init__(self, store_error=None, delete_error=None):
@@ -56,6 +61,15 @@ class FakeMediaStorage:
 
         if self.store_error:
             raise self.store_error
+
+    def store_stream(self, media_asset_id, source):
+        content = source.read()
+        self.store(media_asset_id, content)
+        import hashlib
+        return SimpleNamespace(
+            size_bytes=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+        )
 
     def retrieve(self, media_asset_id):
         return self.items.get(media_asset_id)
@@ -172,6 +186,32 @@ class MediaIngestionServiceTests(unittest.TestCase):
             [(self.participation.id, "INDIVIDUAL_DELIVERY")],
         )
         self.assertEqual(self.validator.validated_content, [self.content])
+
+    def test_ingests_repositionable_stream(self):
+        source = BytesIO(self.content)
+        source.seek(5)
+
+        media_asset = self.service.ingest_stream(
+            self.participation.id,
+            source,
+        )
+
+        self.assertEqual(self.storage.retrieve(media_asset.id), self.content)
+        self.assertEqual(self.validator.validated_content, [self.content])
+
+    def test_rejects_non_seekable_stream_before_processing(self):
+        class NonSeekableStream:
+            def read(self, size=-1):
+                return b"video"
+
+        with self.assertRaisesRegex(ValueError, "seekable"):
+            self.service.ingest_stream(
+                self.participation.id,
+                NonSeekableStream(),
+            )
+
+        self.assertEqual(self.validator.validated_content, [])
+        self.assertEqual(self.storage.items, {})
 
     def test_rejects_nonexistent_participation(self):
         with self.assertRaisesRegex(

@@ -1,64 +1,69 @@
-"""FFprobe-based validation of uploaded audiovisual content."""
+"""Validación de contenido audiovisual mediante el ejecutable FFprobe."""
 
 import json
 import subprocess
 import tempfile
+from io import BytesIO
 from pathlib import Path
+from typing import BinaryIO
 
 
 class MediaContentValidationError(ValueError):
-    """Raised when uploaded content cannot be accepted as a video."""
+    """El contenido recibido no puede aceptarse como video."""
 
 
 class FFprobeMediaContentValidator:
-    """Validate video content using the external FFprobe executable.
+    """Inspecciona contenedores y pistas sin modificar el original.
 
-    The validator inspects the container and stream metadata without
-    modifying or normalizing the original content.
+    FFprobe necesita una ruta de archivo. Por ello el flujo se copia a un
+    temporal por bloques, evitando mantener el archivo completo en memoria.
+    Las imágenes adjuntas a pistas de audio no cuentan como video real.
 
-    Attached pictures, such as audio album artwork, are not considered
-    video streams.
-
-    A temporary file is necessary because FFprobe operates on file inputs.
-    The temporary file is removed after inspection, including on failure.
-
-    This validation does not guarantee that every frame can be decoded.
+    Esta validación no garantiza que todos los cuadros puedan decodificarse.
     """
 
     def __init__(
         self,
         ffprobe_executable: str = "ffprobe",
         timeout_seconds: float = 30.0,
+        chunk_size_bytes: int = 1024 * 1024,
     ) -> None:
-        """Configure the FFprobe executable and its maximum execution time."""
+        """Configura FFprobe, el tiempo máximo y el tamaño de bloque."""
         if not isinstance(ffprobe_executable, str) or not ffprobe_executable:
             raise ValueError("FFprobe executable must be a non-empty string")
 
         if timeout_seconds <= 0:
             raise ValueError("Timeout must be greater than zero")
 
+        if (
+            isinstance(chunk_size_bytes, bool)
+            or not isinstance(chunk_size_bytes, int)
+            or chunk_size_bytes <= 0
+        ):
+            raise ValueError("Chunk size must be a positive integer")
+
         self._ffprobe_executable = ffprobe_executable
         self._timeout_seconds = timeout_seconds
+        self._chunk_size_bytes = chunk_size_bytes
 
     def validate(self, content: bytes) -> None:
-        """Reject content that FFprobe cannot identify as a video.
-
-        Args:
-            content: Original media content.
-
-        Raises:
-            TypeError: If content is not bytes.
-            MediaContentValidationError: If content is empty, unreadable,
-                lacks a recognized container, or contains no actual
-                video stream.
-        """
+        """Valida bytes mediante la misma ruta de procesamiento por bloques."""
         if not isinstance(content, bytes):
             raise TypeError("Media content must be bytes")
 
-        if not content:
-            raise MediaContentValidationError("Media content is empty")
+        self.validate_stream(BytesIO(content))
+
+    def validate_stream(self, source: BinaryIO) -> None:
+        """Copia y valida un flujo binario sin leerlo íntegramente.
+
+        El flujo se consume desde su posición actual. La capa de aplicación
+        es responsable de posicionarlo al inicio y reposicionarlo después.
+        """
+        if not callable(getattr(source, "read", None)):
+            raise TypeError("Media source must provide read()")
 
         temporary_path: Path | None = None
+        total_bytes = 0
 
         try:
             with tempfile.NamedTemporaryFile(
@@ -66,8 +71,24 @@ class FFprobeMediaContentValidator:
                 suffix=".media",
                 delete=False,
             ) as temporary_file:
-                temporary_file.write(content)
                 temporary_path = Path(temporary_file.name)
+
+                while True:
+                    chunk = source.read(self._chunk_size_bytes)
+
+                    if not isinstance(chunk, bytes):
+                        raise TypeError("Media source read() must return bytes")
+
+                    if not chunk:
+                        break
+
+                    total_bytes += len(chunk)
+                    temporary_file.write(chunk)
+
+                temporary_file.flush()
+
+            if total_bytes == 0:
+                raise MediaContentValidationError("Media content is empty")
 
             result = self._run_ffprobe(temporary_path)
             self._validate_probe_output(result)
@@ -80,7 +101,7 @@ class FFprobeMediaContentValidator:
         self,
         media_path: Path,
     ) -> subprocess.CompletedProcess[str]:
-        """Execute FFprobe and return its captured output."""
+        """Ejecuta FFprobe y devuelve su salida capturada."""
         command = [
             self._ffprobe_executable,
             "-v",
@@ -128,7 +149,7 @@ class FFprobeMediaContentValidator:
     def _validate_probe_output(
         result: subprocess.CompletedProcess[str],
     ) -> None:
-        """Check that FFprobe reported a container and an actual video stream."""
+        """Exige un contenedor reconocido y al menos una pista de video real."""
         try:
             metadata = json.loads(result.stdout)
         except json.JSONDecodeError as error:

@@ -518,11 +518,17 @@ Una participación sustituida no puede incorporar nuevos medios, aunque conserve
 
 La autorización para `PUBLICATION` es independiente y no condiciona la ingesta ni la entrega individual.
 
-La ingesta se implementa mediante un servicio de aplicación que coordina contratos independientes de almacenamiento, registro de activos y asociación con participaciones.
+La ingesta se implementa mediante un servicio de aplicación que coordina contratos independientes de validación del contenido, almacenamiento, registro de activos y asociación con participaciones.
+
+El servicio admite `ingest_stream()` para recibir un flujo reposicionable. Comprueba la participación y la autorización vigente, valida el contenido y reposiciona el flujo antes de almacenarlo. La interfaz `ingest()` para contenido recibido como `bytes` se conserva como operación compatible.
+
+La validación audiovisual por streaming utiliza `FFprobeMediaContentValidator`. El adaptador copia el flujo a un archivo temporal por bloques para permitir su inspección mediante FFprobe; elimina ese archivo temporal al finalizar, incluso si se produce un error.
+
+El almacenamiento físico local admite escritura por bloques y devuelve un recibo con el tamaño en bytes y la huella SHA-256 calculados durante la escritura. La operación evita sobrescribir archivos existentes y utiliza archivos temporales antes de publicar el resultado.
 
 Ante fallos, el servicio intenta compensar las operaciones realizadas en orden inverso. Si una compensación falla, interrumpe las siguientes y conserva el error original junto con los errores de compensación.
 
-La coordinación no implica atomicidad transaccional entre los recursos involucrados.
+La coordinación no implica atomicidad transaccional entre los recursos involucrados. La recepción HTTP desde dispositivos móviles todavía no está integrada: el endpoint de carga y su conexión con el servicio de ingesta permanecen pendientes.
 
 ### 9.2 Normalización audiovisual
 
@@ -543,12 +549,15 @@ La implementación incluye la integración técnica con FFmpeg y FFprobe mediant
 
 ### 9.3 Infraestructura y persistencia
 
-Se encuentra implementada una primera infraestructura SQLite para:
+Se encuentra implementada una infraestructura SQLite para:
 
 - Funciones.
 - Asociaciones entre funciones y QR (mesas).
 - Participaciones.
 - Autorizaciones e historial de decisiones.
+- Activos audiovisuales.
+- Asociaciones N:M entre participaciones y activos audiovisuales.
+- Relaciones ordenadas de derivación entre activos audiovisuales.
 
 La provisión de funciones y sus QR (mesas) es transaccional e idempotente. La configuración se identifica mediante el guion, el horario programado y el conjunto de referencias QR. Los horarios se normalizan a UTC y las provisiones repetidas conservan el estado de habilitación de los QR existentes.
 
@@ -566,5 +575,6 @@ Continúan pendientes:
 - La generación y administración de códigos QR físicos.
 - La revisión de la experiencia de usuario del conflicto y reemplazo de participaciones.
 - La captura desde el navegador.
+- La integración del endpoint HTTP de carga de archivos con el servicio de ingesta.
 - La sincronización audiovisual y la composición de producciones.
-- La persistencia de activos audiovisuales y de resultados de normalización.
+- La persistencia de los resultados de normalización y de los informes de conformidad.
