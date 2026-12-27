@@ -458,7 +458,7 @@ No se define todavía una entidad específica para estas marcas.
 La primera versión contempla:
 
 - Una participación individual por espectador, sin requerir inicialmente una identidad personal verificada.
-- Identificación de la función mediante QR por mesa.
+- Identificación de la mesa mediante QR; el servidor determina la función activa al recibir la solicitud.
 - Una participación vigente como máximo para cada combinación de referencia anónima del navegador, función y mesa.
 - Detección de una participación vigente cuando se intenta iniciar otra desde el mismo origen.
 - Confirmación explícita antes de reemplazar una participación existente.
@@ -541,8 +541,22 @@ La validación distingue entre resultados conformes, no conformes e indeterminad
 
 La implementación incluye la integración técnica con FFmpeg y FFprobe mediante un adaptador de infraestructura. La persistencia de los resultados de normalización y de los informes de conformidad todavía no está implementada.
 
-### 9.3 Infraestructura pendiente
+### 9.3 Infraestructura y persistencia
 
-La interfaz web y la infraestructura concreta de almacenamiento todavía no forman parte de esta implementación.
+Se encuentra implementada una primera infraestructura SQLite para funciones, asociaciones entre funciones y QR (mesas), y participaciones.
 
-Tampoco están implementadas la captura desde el navegador, la sincronización audiovisual ni la composición de producciones.
+La provisión de funciones y sus QR (mesas) es transaccional e idempotente. La configuración se identifica mediante el guion, el horario programado y el conjunto de referencias QR. Los horarios se normalizan a UTC y las provisiones repetidas conservan el estado de habilitación de los QR existentes.
+
+Cada QR se habilita o deshabilita independientemente para cada función. Un QR deshabilitado no admite nuevas participaciones ni reemplazos en esa función. La deshabilitación no invalida ni modifica las participaciones históricas existentes.
+
+La persistencia de participaciones garantiza la exclusividad de una participación vigente por origen, permite su creación condicional y realiza reemplazos atómicos conservando el historial.
+
+La persistencia concreta de otras entidades todavía no está implementada.
+
+También están pendientes:
+- El punto de entrada ejecutable para iniciar el servidor y la interfaz web.
+- La generación de códigos QR para las mesas configuradas.
+- La validación funcional de la interfaz desde dispositivos móviles.
+- La verificación de concurrencia mediante pruebas concurrentes específicas.
+- La captura desde el navegador.
+- La sincronización audiovisual y la composición de producciones.

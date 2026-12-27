@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Participación existente</title>
+</head>
+<body>
+    <main>
+        <h1>Ya existe una participación vigente</h1>
+        <p>Esta mesa ya tiene una participación asociada a este navegador.</p>
+        <p>Si continuás, la participación anterior quedará invalidada y se creará una nueva.</p>
+
+        <form method="post" action="{{ url_for('replace_participation', participation_id=participation.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Confirmar reemplazo</button>
+        </form>
+
+        <p><a href="{{ url_for('show_table', table_reference=table_reference) }}">Cancelar</a></p>
+    </main>
+</body>
+</html>

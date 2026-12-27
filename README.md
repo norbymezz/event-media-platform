@@ -4,24 +4,25 @@ Plataforma modular para capturar, sincronizar, componer y distribuir contenido a
 
 ## Principios
 
-- Separación entre dominio, infraestructura y tecnología.
+- Separación entre dominio, aplicación, infraestructura y presentación.
 - Contratos explícitos y versionados.
 - Trazabilidad de los medios originales y derivados.
 - Procesamiento desacoplado de la captura.
 - Evolución incremental sin acoplar el dominio a proveedores.
+- Diseño con visión de futuro e implementación ajustada a las necesidades presentes.
 
 ## Estructura
 
 - `contracts/`: contratos de datos e interfaces.
 - `docs/`: documentación del dominio y decisiones de diseño.
-- `src/`: implementación.
+- `src/`: implementación de la plataforma.
 - `tests/`: pruebas automatizadas.
 
-## Estado
+## Estado de implementación
 
-Modelo conceptual y lógico definidos, con contratos e implementación inicial de los principales servicios de aplicación.
+El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre actualmente funciones, mesas y participaciones. También existe una primera interfaz web Flask para iniciar y reemplazar participaciones.
 
-### Funcionalidades implementadas
+### Funcionalidades de dominio y aplicación
 
 - Creación y consulta de participaciones.
 - Identificación del origen de una participación mediante la combinación de referencia de navegador, función y mesa.
@@ -45,20 +46,74 @@ Modelo conceptual y lógico definidos, con contratos e implementación inicial d
 Se contemplan dos finalidades independientes:
 
 - `INDIVIDUAL_DELIVERY`: permite procesar y entregar el video individualmente.
-- `PUBLICATION`: permite utilizar el contenido en publicaciones públicas.
+- `PUBLICATION`: permite utilizar el contenido en publicaciones páblicas.
 
 La autorización para una finalidad no implica autorización para la otra. Una denegación posterior prevalece sobre una concesión anterior para la misma finalidad.
 
 La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente.
 
-### Alcance de la persistencia
+### Persistencia SQLite
 
-Los contratos de repositorio definen las operaciones necesarias para garantizar la exclusividad de participaciones vigentes y el reemplazo atómico. La implementación concreta de persistencia y la verificación de concurrencia real todavía están pendientes.
+Se encuentra implementada una primera infraestructura SQLite para funciones, mesas y participaciones.
 
-### Verificación
+Incluye:
 
-Suite automatizada: **174 pruebas aprobadas**.
+- Esquema e integridad referencial mediante claves foráneas.
+- Provisión transaccional e idempotente de funciones y mesas.
+- Normalización de horarios a UTC.
+- Conservación del estado de habilitación de las mesas en provisiones repetidas.
+- Exclusividad de una participación vigente por origen.
+- Creación condicional de participaciones.
+- Reemplazo atómico, conservando el historial.
+- Configuración uniforme de conexiones y timeout.
 
-### Próxima etapa
+La persistencia concreta de otras entidades todavía no está implementada. La verificación mediante pruebas de concurrencia real sigue pendiente.
 
-Interfaz web para iniciar una participación mediante QR y cargar un video desde un dispositivo móvil.
+### Interfaz web
+
+La aplicación Flask permite:
+
+- Acceder a la página de una mesa.
+- Crear una participación para el navegador.
+- Detectar una participación vigente y presentar el conflicto.
+- Confirmar explícitamente el reemplazo de una participación.
+- Conservar el historial de la participación sustituida.
+- Impedir que un navegador reemplace la participación de otro.
+- Validar las solicitudes POST mediante token CSRF.
+- Mantener una referencia de navegador mediante una cookie de sesión.
+
+La fábrica `create_app` recibe los repositorios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
+
+Todavía no existe un punto de entrada ejecutable que inicialice la base de datos, aprovisione la función y las mesas y arranque el servidor. Tampoco está implementada la generación de códigos QR ni se han realizado pruebas con dispositivos móviles reales.
+
+## Dependencias e instalación
+
+La aplicación utiliza Flask como dependencia de ejecución. Las dependencias de desarrollo se encuentran en `requirements-dev.txt`.
+
+En un entorno virtual de Python:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
+```
+
+## Verificación
+
+Última ejecución de la suite automatizada: **216 tests aprobados y 25 subtests aprobados**.
+
+## Demostración inicial prevista
+
+La primera demostración funcional comprende:
+
+- Una función activa.
+- Dos mesas.
+- Un código QR permanente por mesa.
+- Dos dispositivos móviles reales.
+
+El QR identifica la mesa, no la función. La función activa se determina en el servidor al iniciar la participación. Este criterio permite reutilizar los códigos QR entre funciones.
+
+## Próxima etapa
+
+Completar el punto de entrada ejecutable de Flask: configuración de SQLite, provisión inicial idempotente de la función y sus mesas, construcción de la aplicación y arranque del servidor. Después se incorporarán los códigos QR y se validará el flujo desde dispositivos móviles reales.

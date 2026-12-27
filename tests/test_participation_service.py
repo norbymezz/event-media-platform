@@ -9,11 +9,15 @@ from event_media_platform.application.participation_service import (
 
 
 class FakeFunctionReader:
-    def __init__(self, existing_ids):
+    def __init__(self, existing_ids, enabled_tables=None):
         self.existing_ids = set(existing_ids)
+        self.enabled_tables = enabled_tables or {}
 
     def exists(self, function_id):
         return function_id in self.existing_ids
+
+    def list_enabled_tables(self, function_id):
+        return list(self.enabled_tables.get(function_id, []))
 
 
 class FakeParticipationRepository:
@@ -109,14 +113,18 @@ class FakeParticipationRepository:
 class ParticipationServiceTests(unittest.TestCase):
     def setUp(self):
         self.function_id = uuid4()
-        self.functions = FakeFunctionReader({self.function_id})
+        self.table_reference = "Mesa 12"
+        self.functions = FakeFunctionReader(
+            {self.function_id},
+            {self.function_id: [self.table_reference]},
+        )
         self.repository = FakeParticipationRepository()
+
         self.service = ParticipationService(
             self.functions,
             self.repository,
         )
         self.browser_reference = "browser-reference-123"
-        self.table_reference = "Mesa 12"
 
     def create(self):
         return self.service.create(
@@ -249,6 +257,29 @@ class ParticipationServiceTests(unittest.TestCase):
             first,
         )
 
+    def test_rejects_creation_for_disabled_table(self):
+        self.functions.enabled_tables[self.function_id] = []
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "Table is not enabled for function",
+        ):
+            self.create()
+
+        self.assertEqual(self.repository.items, {})
+
+    def test_rejects_replacement_for_disabled_table(self):
+        previous = self.create()
+        self.functions.enabled_tables[self.function_id] = []
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "Table is not enabled for function",
+        ):
+            self.service.replace(previous.id)
+
+        # The historical participation remains unchanged.
+        self.assertEqual(self.repository.get(previous.id), previous)
 
 if __name__ == "__main__":
     unittest.main()

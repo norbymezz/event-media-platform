@@ -12,7 +12,14 @@ from event_media_platform.domain.entities import (
 
 
 class FunctionReader(Protocol):
+    """Read-only access to provisioned functions and their enabled tables."""
+
     def exists(self, function_id: UUID) -> bool:
+        """Return whether the function exists."""
+        ...
+
+    def list_enabled_tables(self, function_id: UUID) -> list[str]:
+        """Return the enabled table references for a function."""
         ...
 
 

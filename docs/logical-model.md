@@ -63,6 +63,23 @@ Representa una realización concreta del espectáculo.
 - `started_at` y `ended_at` representan momentos efectivos, no estimaciones.
 - `ended_at` no puede ser anterior a `started_at`.
 
+### 2.3.1 FUNCTION_TABLE
+
+Representa la asociación entre una función y un QR habilitado para participar en ella. La referencia del QR identifica operativamente la mesa.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `function_id` | UUID | Sí | FK a FUNCTION |
+| `table_reference` | String | Sí | Identificador del QR; no vacío |
+| `enabled` | Boolean | Sí | Indica si el QR admite nuevas participaciones |
+
+**Restricciones:**
+- La combinación `function_id` + `table_reference` es única y constituye la clave primaria.
+- Un QR puede configurarse para distintas funciones.
+- Su habilitación se determina independientemente para cada función.
+- Una referencia QR deshabilitada no admite nuevas participaciones ni reemplazos en esa función.
+- Deshabilitar un QR no modifica ni elimina las participaciones históricas existentes.
+
 ### 2.4 FUNCTION_SEGMENT
 
 Registra el seguimiento de los segmentos previstos durante una función.
@@ -92,13 +109,15 @@ Representa una participación individual de una persona en una función.
 | `id` | UUID | Sí | Clave primaria |
 | `function_id` | UUID | Sí | FK a FUNCTION |
 | `browser_reference` | String | Sí | Referencia anónima y opaca del navegador; no vacía |
-| `table_reference` | String | Sí | Identificación de la mesa; no vacía |
+| `table_reference` | String | Sí | Identificador del QR que representa la mesa; no vacío |
 | `is_current` | Boolean | Sí | Indica si la participación está vigente |
 | `superseded_by` | UUID nullable | No | FK a PARTICIPATION que reemplaza esta participación |
 | `created_at` | Timestamp | Sí | Inicio de participación |
 
 **Restricciones:**
 - Cada participación pertenece a una función.
+- `table_reference` identifica el QR utilizado para iniciar la participación y representa operativamente la mesa.
+- El QR debe estar habilitado para la función a la que pertenece la participación.
 - En el alcance inicial representa a una persona.
 - La combinación `browser_reference` + `function_id` + `table_reference` identifica el origen de una participación.
 - Para cada combinación puede existir como máximo una participación vigente (`is_current = true`).
@@ -421,6 +440,8 @@ El informe de conformidad contempla los siguientes criterios:
 |---|---|---|
 | SHOW_SCRIPT | SHOW_SCRIPT_SEGMENT | 1:N |
 | SHOW_SCRIPT | FUNCTION | 1:N |
+| FUNCTION | FUNCTION_TABLE | 1:N |
+| FUNCTION_TABLE | PARTICIPATION | 1:N |
 | FUNCTION | FUNCTION_SEGMENT | 1:N |
 | SHOW_SCRIPT_SEGMENT | FUNCTION_SEGMENT | 1:N |
 | FUNCTION | PARTICIPATION | 1:N |

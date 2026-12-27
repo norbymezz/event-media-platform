@@ -19,6 +19,10 @@ class FakeFunctionReader:
     def exists(self, function_id):
         return function_id in self.existing_ids
 
+    def list_enabled_tables(self, function_id):
+        """Return the test table configured for existing functions."""
+        return ["Mesa 12"] if function_id in self.existing_ids else []
+
 
 class FakeParticipationRepository:
     def __init__(self):

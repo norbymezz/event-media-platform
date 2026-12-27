@@ -43,6 +43,7 @@ class ParticipationService:
         if not self._functions.exists(function_id):
             raise ValueError("Function does not exist")
 
+        self._validate_enabled_table(function_id, table_reference)
         current = self._participations.find_current(
             browser_reference,
             function_id,
@@ -96,6 +97,11 @@ class ParticipationService:
                 )
             return ParticipationConflict(current)
 
+        self._validate_enabled_table(
+            previous.function_id,
+            previous.table_reference,
+        )
+
         replacement = Participation(
             id=uuid4(),
             function_id=previous.function_id,
@@ -122,3 +128,14 @@ class ParticipationService:
             )
 
         return ParticipationConflict(current)
+
+    def _validate_enabled_table(
+        self,
+        function_id: UUID,
+        table_reference: str,
+    ) -> None:
+        """Reject participation operations for unconfigured or disabled tables."""
+        if table_reference not in self._functions.list_enabled_tables(
+            function_id
+        ):
+            raise ValueError("Table is not enabled for function")
