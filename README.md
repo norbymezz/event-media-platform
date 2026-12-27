@@ -50,7 +50,9 @@ Se contemplan dos finalidades independientes:
 
 La autorización para una finalidad no implica autorización para la otra. Una denegación posterior prevalece sobre una concesión anterior para la misma finalidad.
 
-Los servicios de dominio y aplicación contemplan el registro y la consulta de estas decisiones. Su integración con la interfaz web y el flujo de consentimiento del espectador todavía está pendiente.
+La interfaz web permite registrar ambas decisiones de forma explícita mediante acciones independientes de autorización y denegación. La ausencia de una decisión se distingue de una denegación expresa. Cada nueva decisión queda registrada y la última prevalece para su finalidad.
+
+Las decisiones se vinculan exclusivamente con la participación correspondiente. Al reemplazar una participación, las autorizaciones anteriores permanecen en su historial y no se transfieren a la nueva.
 
 La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente.
 
@@ -83,6 +85,9 @@ La aplicación Flask permite:
 - Impedir que un navegador reemplace la participación de otro.
 - Validar las solicitudes POST mediante token CSRF.
 - Mantener una referencia de navegador mediante una cookie de sesión.
+- Registro explícito de autorización o denegación para cada finalidad.
+- Visualización independiente del estado de entrega individual y publicación.
+- Restricción del registro de autorizaciones al navegador propietario de una participación vigente.
 
 La fábrica `create_app` recibe los repositorios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
 

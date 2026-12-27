@@ -165,8 +165,12 @@ class SQLiteDatabaseTests(unittest.TestCase):
             }
 
         self.assertTrue(
-            {"functions", "function_tables", "participations"}
-            .issubset(tables)
+            {
+                "functions",
+                "function_tables",
+                "participations",
+                "authorizations",
+            }.issubset(tables)
         )
 
     def test_each_connection_enables_foreign_keys_and_busy_timeout(self):

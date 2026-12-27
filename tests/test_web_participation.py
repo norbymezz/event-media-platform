@@ -18,6 +18,9 @@ from event_media_platform.infrastructure.persistence.sqlite_function_repository 
 from event_media_platform.infrastructure.persistence.sqlite_participation_repository import (
     SQLiteParticipationRepository,
 )
+from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
+    SQLiteAuthorizationRepository,
+)
 from event_media_platform.presentation.web.app import create_app
 
 
@@ -31,6 +34,7 @@ class WebParticipationTests(unittest.TestCase):
 
         self.functions = SQLiteFunctionRepository(self.database)
         self.participations = SQLiteParticipationRepository(self.database)
+        self.authorizations = SQLiteAuthorizationRepository(self.database)
         self.function_id = uuid4()
         self.table_reference = "Mesa 1"
 
@@ -48,6 +52,7 @@ class WebParticipationTests(unittest.TestCase):
             participations=self.participations,
             active_function_id=self.function_id,
             secret_key="test-secret-key",
+            authorizations=self.authorizations,
         )
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()

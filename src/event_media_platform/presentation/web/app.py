@@ -1,4 +1,4 @@
-"""Flask application for spectator participation."""
+"""Flask application for spectator participation and authorization."""
 
 import hmac
 import secrets
@@ -14,20 +14,31 @@ from flask import (
     url_for,
 )
 
+from event_media_platform.application.authorization_service import (
+    AuthorizationService,
+)
 from event_media_platform.application.participation_service import (
     ParticipationConflict,
     ParticipationService,
 )
 from event_media_platform.application.ports import (
+    AuthorizationRepository,
     FunctionReader,
     ParticipationRepository,
 )
+
+
+AUTHORIZATION_PURPOSES = {
+    "INDIVIDUAL_DELIVERY": "Entrega individual del video",
+    "PUBLICATION": "Publicación pública del contenido",
+}
 
 
 def create_app(
     *,
     functions: FunctionReader,
     participations: ParticipationRepository,
+    authorizations: AuthorizationRepository,
     active_function_id: UUID,
     secret_key: str,
     secure_cookie: bool = False,
@@ -47,6 +58,10 @@ def create_app(
     participation_service = ParticipationService(
         functions,
         participations,
+    )
+    authorization_service = AuthorizationService(
+        participations,
+        authorizations,
     )
 
     app = Flask(__name__, template_folder="templates")
@@ -93,6 +108,34 @@ def create_app(
         if table_reference not in enabled_tables:
             abort(404)
 
+    def get_authorization_status(
+        participation_id: UUID,
+    ) -> dict[str, bool | None]:
+        """Return the latest explicit decision for each supported purpose.
+
+        None means that no decision has been recorded. False is an explicit
+        denial and must not be confused with the absence of a decision.
+        """
+        return {
+            purpose: authorization_service.get_decision(
+                participation_id,
+                purpose,
+            )
+            for purpose in AUTHORIZATION_PURPOSES
+        }
+
+    def render_result(participation, message: str):
+        """Render a participation result with its independent consent states."""
+
+        return render_template(
+            "result.html",
+            participation=participation,
+            message=message,
+            authorization_purposes=AUTHORIZATION_PURPOSES,
+            authorization_status=get_authorization_status(participation.id),
+            csrf_token=session["csrf_token"],
+        )
+
     @app.get("/mesa/<table_reference>")
     def show_table(table_reference: str):
         """Display the participation page for a physical table."""
@@ -109,6 +152,12 @@ def create_app(
             "mesa.html",
             table_reference=table_reference,
             current=current,
+            authorization_purposes=AUTHORIZATION_PURPOSES,
+            authorization_status=(
+                get_authorization_status(current.id)
+                if current is not None
+                else {}
+            ),
             csrf_token=session["csrf_token"],
         )
 
@@ -133,11 +182,7 @@ def create_app(
                 csrf_token=session["csrf_token"],
             ), 409
 
-        return render_template(
-            "result.html",
-            participation=result,
-            message="Participación creada.",
-        )
+        return render_result(result, "Participación creada.")
 
     @app.post("/participaciones/<participation_id>/reemplazar")
     def replace_participation(participation_id: str):
@@ -171,10 +216,57 @@ def create_app(
                 csrf_token=session["csrf_token"],
             ), 409
 
-        return render_template(
-            "result.html",
-            participation=result,
-            message="Participación reemplazada.",
+        return render_result(result, "Participación reemplazada.")
+
+    @app.post(
+        "/participaciones/<participation_id>/autorizaciones/<purpose>"
+    )
+    def record_authorization(participation_id: str, purpose: str):
+        """Record an explicit grant or denial for one supported purpose."""
+
+        validate_csrf()
+
+        if purpose not in AUTHORIZATION_PURPOSES:
+            abort(404)
+
+        try:
+            parsed_id = UUID(participation_id)
+        except (ValueError, TypeError):
+            abort(404)
+
+        participation = participations.get(parsed_id)
+
+        # Consent can only be recorded by the owning browser, for a current
+        # participation belonging to the function served by this application.
+        if (
+            participation is None
+            or not participation.is_current
+            or participation.browser_reference != get_browser_reference()
+            or participation.function_id != active_function_id
+        ):
+            abort(404)
+
+        decision = request.form.get("decision")
+
+        if decision not in {"grant", "deny"}:
+            abort(400, description="Invalid authorization decision")
+
+        try:
+            authorization_service.record(
+                participation_id=parsed_id,
+                purpose=purpose,
+                granted=(decision == "grant"),
+            )
+        except PermissionError:
+            # The participation may have been replaced between the ownership
+            # check and the service operation.
+            abort(409)
+
+        return redirect(
+            url_for(
+                "show_table",
+                table_reference=participation.table_reference,
+            )
         )
 
     return app

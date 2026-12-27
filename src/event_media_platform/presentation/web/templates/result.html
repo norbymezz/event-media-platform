@@ -10,6 +10,15 @@
         <h1>{{ message }}</h1>
         <p>Tu participación quedó registrada.</p>
         <p>Referencia: {{ participation.id }}</p>
+
+        <h2>Autorizaciones</h2>
+        {% include "authorization_controls.html" %}
+
+        <p>
+            <a href="{{ url_for('show_table', table_reference=participation.table_reference) }}">
+                Volver a la mesa
+            </a>
+        </p>
     </main>
 </body>
 </html>

@@ -1,4 +1,4 @@
-﻿"""Executable entry point for the spectator participation web application."""
+"""Executable entry point for the spectator participation web application."""
 
 import os
 from collections.abc import Mapping
@@ -10,6 +10,9 @@ from flask import Flask
 
 from event_media_platform.infrastructure.persistence.sqlite_database import (
     SQLiteDatabase,
+)
+from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
+    SQLiteAuthorizationRepository,
 )
 from event_media_platform.infrastructure.persistence.sqlite_function_repository import (
     SQLiteFunctionRepository,
@@ -123,10 +126,12 @@ def create_app_from_environment(
     )
 
     participations = SQLiteParticipationRepository(database)
+    authorizations = SQLiteAuthorizationRepository(database)
 
     app = create_app(
         functions=functions,
         participations=participations,
+        authorizations=authorizations,
         active_function_id=function_id,
         secret_key=secret_key,
         secure_cookie=_boolean_setting(

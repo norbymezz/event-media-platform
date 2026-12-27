@@ -1,4 +1,4 @@
-﻿import tempfile
+import tempfile
 import unittest
 from pathlib import Path
 from uuid import uuid4
@@ -8,6 +8,9 @@ from event_media_platform.infrastructure.persistence.sqlite_database import (
 )
 from event_media_platform.infrastructure.persistence.sqlite_function_repository import (
     SQLiteFunctionRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
+    SQLiteAuthorizationRepository,
 )
 from event_media_platform.presentation.web.run import (
     create_app_from_environment,
@@ -50,6 +53,11 @@ class WebRunnerTests(unittest.TestCase):
         self.assertEqual(
             functions.list_enabled_tables(self.function_id),
             ["Mesa 1", "Mesa 2"],
+        )
+        authorizations = SQLiteAuthorizationRepository(database)
+        self.assertEqual(
+            authorizations.get_by_participation(uuid4()),
+            [],
         )
 
     def test_runner_is_idempotent_across_restarts(self):

@@ -1,0 +1,20 @@
+{% for purpose, label in authorization_purposes.items() %}
+    <section>
+        <h3>{{ label }}</h3>
+
+        {% if authorization_status.get(purpose) is none %}
+            <p>Sin decisión registrada.</p>
+        {% elif authorization_status.get(purpose) %}
+            <p>Última decisión: autorizado.</p>
+        {% else %}
+            <p>Última decisión: no autorizado.</p>
+        {% endif %}
+
+        <form method="post"
+              action="{{ url_for('record_authorization', participation_id=participation.id, purpose=purpose) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" name="decision" value="grant">Autorizar</button>
+            <button type="submit" name="decision" value="deny">No autorizar</button>
+        </form>
+    </section>
+{% endfor %}

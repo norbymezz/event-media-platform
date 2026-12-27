@@ -65,6 +65,31 @@ WHERE is_current = 1;
 CREATE INDEX IF NOT EXISTS
     ix_participations_function
 ON participations (function_id);
+
+CREATE TABLE IF NOT EXISTS authorizations (
+    id TEXT PRIMARY KEY,
+    participation_id TEXT NOT NULL,
+    purpose TEXT NOT NULL
+        CHECK (length(trim(purpose)) > 0),
+    granted INTEGER NOT NULL
+        CHECK (granted IN (0, 1)),
+    recorded_at TEXT NOT NULL,
+    decision_sequence INTEGER NOT NULL
+        CHECK (decision_sequence > 0),
+
+    UNIQUE (
+        participation_id,
+        purpose,
+        decision_sequence
+    ),
+
+    FOREIGN KEY (participation_id)
+        REFERENCES participations(id)
+);
+
+CREATE INDEX IF NOT EXISTS
+    ix_authorizations_participation
+ON authorizations (participation_id);
 """
 
 

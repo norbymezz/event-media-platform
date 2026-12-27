@@ -17,6 +17,10 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit">Confirmar reemplazo</button>
             </form>
+
+            <hr>
+            <h2>Autorizaciones de esta participación</h2>
+            {% with participation=current %}{% include "authorization_controls.html" %}{% endwith %}
         {% else %}
             <p>Podés iniciar tu participación desde esta mesa.</p>
             <form method="post" action="{{ url_for('create_participation', table_reference=table_reference) }}">

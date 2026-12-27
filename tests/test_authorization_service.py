@@ -1,4 +1,4 @@
-import unittest
+﻿import unittest
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -124,6 +124,17 @@ class AuthorizationServiceTests(unittest.TestCase):
                 granted=True,
             )
 
+    def test_get_decision_returns_none_without_authorizations(self):
+        participation = self.create_participation()
+        service, _ = self.create_service(participation)
+
+        self.assertIsNone(
+            service.get_decision(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+            )
+        )
+
     def test_is_not_granted_without_authorizations(self):
         participation = self.create_participation()
         service, _ = self.create_service(participation)
@@ -133,6 +144,42 @@ class AuthorizationServiceTests(unittest.TestCase):
                 participation.id,
                 "INDIVIDUAL_DELIVERY",
             )
+        )
+
+    def test_get_decision_returns_true_for_positive_authorization(self):
+        participation = self.create_participation()
+        service, _ = self.create_service(participation)
+
+        service.record(
+            participation.id,
+            "INDIVIDUAL_DELIVERY",
+            True,
+        )
+
+        self.assertIs(
+            service.get_decision(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+            ),
+            True,
+        )
+
+    def test_get_decision_returns_false_for_denied_authorization(self):
+        participation = self.create_participation()
+        service, _ = self.create_service(participation)
+
+        service.record(
+            participation.id,
+            "INDIVIDUAL_DELIVERY",
+            False,
+        )
+
+        self.assertIs(
+            service.get_decision(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+            ),
+            False,
         )
 
     def test_is_granted_with_positive_authorization(self):
@@ -154,7 +201,7 @@ class AuthorizationServiceTests(unittest.TestCase):
 
     def test_latest_denial_overrides_previous_grant(self):
         participation = self.create_participation()
-        service, authorizations = self.create_service(participation)
+        service, _ = self.create_service(participation)
 
         first = service.record(
             participation.id,
@@ -174,6 +221,13 @@ class AuthorizationServiceTests(unittest.TestCase):
             second.decision_sequence,
         )
 
+        self.assertIs(
+            service.get_decision(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+            ),
+            False,
+        )
         self.assertFalse(
             service.is_granted(
                 participation.id,
@@ -183,7 +237,7 @@ class AuthorizationServiceTests(unittest.TestCase):
 
     def test_authorization_purposes_are_independent(self):
         participation = self.create_participation()
-        service, authorizations = self.create_service(participation)
+        service, _ = self.create_service(participation)
 
         individual = service.record(
             participation.id,
@@ -199,6 +253,21 @@ class AuthorizationServiceTests(unittest.TestCase):
         self.assertEqual(individual.decision_sequence, 1)
         self.assertEqual(publication.decision_sequence, 1)
 
+        self.assertIs(
+            service.get_decision(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+            ),
+            True,
+        )
+        self.assertIs(
+            service.get_decision(
+                participation.id,
+                "PUBLICATION",
+            ),
+            False,
+        )
+
         self.assertTrue(
             service.is_granted(
                 participation.id,
@@ -211,7 +280,6 @@ class AuthorizationServiceTests(unittest.TestCase):
                 "PUBLICATION",
             )
         )
-
 
     def test_rejects_recording_authorization_for_superseded_participation(self):
         participation = Participation(
@@ -236,6 +304,34 @@ class AuthorizationServiceTests(unittest.TestCase):
             )
 
         self.assertEqual(authorizations.items, {})
+
+    def test_get_decision_returns_none_for_superseded_participation(self):
+        participation = self.create_participation()
+        service, _ = self.create_service(participation)
+
+        service.record(
+            participation.id,
+            "INDIVIDUAL_DELIVERY",
+            True,
+        )
+
+        superseded = Participation(
+            id=participation.id,
+            function_id=participation.function_id,
+            browser_reference=participation.browser_reference,
+            table_reference=participation.table_reference,
+            created_at=participation.created_at,
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+        service._participations.items[participation.id] = superseded
+
+        self.assertIsNone(
+            service.get_decision(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+            )
+        )
 
     def test_is_not_granted_for_superseded_participation(self):
         participation = self.create_participation()
