@@ -123,6 +123,8 @@ class MediaIngestionServiceTests(unittest.TestCase):
         self.participation = Participation(
             id=uuid4(),
             function_id=uuid4(),
+            browser_reference="browser-test",
+            table_reference="Mesa 1",
             created_at=datetime.now(timezone.utc),
         )
         self.content = b"original video content"
@@ -353,6 +355,30 @@ class MediaIngestionServiceTests(unittest.TestCase):
 
         self.assertEqual(self.media_assets.deleted, [])
         self.assertEqual(self.storage.deleted, [])
+
+
+    def test_rejects_superseded_participation_before_processing(self):
+        superseded = Participation(
+            id=self.participation.id,
+            function_id=self.participation.function_id,
+            browser_reference=self.participation.browser_reference,
+            table_reference=self.participation.table_reference,
+            created_at=self.participation.created_at,
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+        self.participations.items[superseded.id] = superseded
+
+        with self.assertRaisesRegex(
+            PermissionError,
+            "Participation is not current",
+        ):
+            self.service.ingest(superseded.id, self.content)
+
+        self.assertEqual(self.authorizations.calls, [])
+        self.assertEqual(self.validator.validated_content, [])
+        self.assertEqual(self.storage.items, {})
+        self.assertEqual(self.media_assets.items, {})
 
 
 if __name__ == "__main__":

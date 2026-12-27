@@ -17,10 +17,54 @@ class FunctionReader(Protocol):
 
 
 class ParticipationRepository(Protocol):
-    def add(self, participation: Participation) -> None:
-        ...
+    """Persistence contract for participation lifecycle management.
+
+    The repository must enforce origin exclusivity atomically.
+    An origin is the combination of browser_reference, function_id
+    and table_reference.
+    """
 
     def get(self, participation_id: UUID) -> Participation | None:
+        ...
+
+    def find_current(
+        self,
+        browser_reference: str,
+        function_id: UUID,
+        table_reference: str,
+    ) -> Participation | None:
+        """Return the current participation for an origin, if any."""
+        ...
+
+    def create_if_absent(self, participation: Participation) -> bool:
+        """Atomically create a participation only if its origin is unoccupied.
+
+        Return True when created.
+        Return False when a current participation already exists.
+        The created participation must be current and have no successor.
+        """
+        ...
+
+    def replace_current(
+        self,
+        previous_id: UUID,
+        replacement: Participation,
+    ) -> bool:
+        """Atomically replace a current participation with its successor.
+
+        Preconditions:
+        - The previous participation exists and is current.
+        - The replacement is current and has no successor.
+        - Both participations have the same origin.
+        - No other current participation occupies that origin.
+
+        On success, in one atomic operation:
+        - Mark the previous participation as not current.
+        - Set previous.superseded_by to replacement.id.
+        - Persist the replacement as current.
+
+        Return False without modifying anything if a precondition fails.
+        """
         ...
 
 

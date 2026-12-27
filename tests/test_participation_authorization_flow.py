@@ -1,5 +1,6 @@
 import unittest
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from event_media_platform.application.participation_service import (
@@ -23,11 +24,88 @@ class FakeParticipationRepository:
     def __init__(self):
         self.items = {}
 
-    def add(self, participation):
-        self.items[participation.id] = participation
-
     def get(self, participation_id):
         return self.items.get(participation_id)
+
+    def find_current(
+        self,
+        browser_reference,
+        function_id,
+        table_reference,
+    ):
+        for participation in self.items.values():
+            if (
+                participation.is_current
+                and participation.browser_reference == browser_reference
+                and participation.function_id == function_id
+                and participation.table_reference == table_reference
+            ):
+                return participation
+        return None
+
+    def create_if_absent(self, participation):
+        if (
+            not participation.is_current
+            or participation.superseded_by is not None
+            or participation.id in self.items
+        ):
+            return False
+
+        if self.find_current(
+            participation.browser_reference,
+            participation.function_id,
+            participation.table_reference,
+        ) is not None:
+            return False
+
+        self.items[participation.id] = participation
+        return True
+
+    def replace_current(self, previous_id, replacement):
+        previous = self.items.get(previous_id)
+
+        if previous is None or not previous.is_current:
+            return False
+
+        if (
+            not replacement.is_current
+            or replacement.superseded_by is not None
+            or replacement.id in self.items
+            or replacement.id == previous_id
+        ):
+            return False
+
+        if (
+            previous.browser_reference != replacement.browser_reference
+            or previous.function_id != replacement.function_id
+            or previous.table_reference != replacement.table_reference
+        ):
+            return False
+
+        current_participations = [
+            item
+            for item in self.items.values()
+            if (
+                item.is_current
+                and item.browser_reference == replacement.browser_reference
+                and item.function_id == replacement.function_id
+                and item.table_reference == replacement.table_reference
+            )
+        ]
+
+        if (
+            len(current_participations) != 1
+            or current_participations[0].id != previous_id
+        ):
+            return False
+
+        self.items[previous_id] = replace(
+            previous,
+            is_current=False,
+            superseded_by=replacement.id,
+        )
+        self.items[replacement.id] = replacement
+        return True
 
 
 class FakeAuthorizationRepository:
@@ -87,6 +165,7 @@ class ParticipationAuthorizationFlowTests(unittest.TestCase):
 
         participation = participation_service.create(
             function_id,
+            browser_reference="browser-test",
             table_reference="Mesa 12",
         )
 
@@ -106,23 +185,72 @@ class ParticipationAuthorizationFlowTests(unittest.TestCase):
             participations.get(participation.id),
             participation,
         )
-
         self.assertEqual(
             individual_delivery.participation_id,
             participation.id,
         )
-
         self.assertEqual(
             public_publication.participation_id,
             participation.id,
         )
-
         self.assertTrue(individual_delivery.granted)
         self.assertFalse(public_publication.granted)
-
         self.assertEqual(individual_delivery.decision_sequence, 1)
         self.assertEqual(public_publication.decision_sequence, 1)
         self.assertEqual(len(authorizations.items), 2)
+
+    def test_replacement_preserves_history_and_blocks_new_authorizations(self):
+        function_id = uuid4()
+
+        functions = FakeFunctionReader({function_id})
+        participations = FakeParticipationRepository()
+        authorizations = FakeAuthorizationRepository()
+
+        participation_service = ParticipationService(
+            functions,
+            participations,
+        )
+        authorization_service = AuthorizationService(
+            participations,
+            authorizations,
+        )
+
+        previous = participation_service.create(
+            function_id,
+            browser_reference="browser-test",
+            table_reference="Mesa 12",
+        )
+        authorization_service.record(
+            previous.id,
+            "INDIVIDUAL_DELIVERY",
+            True,
+        )
+
+        replacement = participation_service.replace(previous.id)
+
+        stored_previous = participations.get(previous.id)
+        self.assertFalse(stored_previous.is_current)
+        self.assertEqual(stored_previous.superseded_by, replacement.id)
+        self.assertTrue(participations.get(replacement.id).is_current)
+
+        self.assertFalse(
+            authorization_service.is_granted(
+                previous.id,
+                "INDIVIDUAL_DELIVERY",
+            )
+        )
+
+        with self.assertRaisesRegex(
+            PermissionError,
+            "Participation is not current",
+        ):
+            authorization_service.record(
+                previous.id,
+                "PUBLICATION",
+                True,
+            )
+
+        self.assertEqual(len(authorizations.items), 1)
 
 
 if __name__ == "__main__":

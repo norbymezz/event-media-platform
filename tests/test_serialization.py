@@ -45,28 +45,43 @@ class TestSerialization(unittest.TestCase):
         entity = Participation(
             id=uuid4(),
             function_id=uuid4(),
-            created_at=self.timestamp,
+            browser_reference="browser-reference-123",
             table_reference="Mesa 12",
+            created_at=self.timestamp,
         )
 
         self.assert_json_round_trip(
             entity, participation_to_dict, participation_from_dict
         )
 
-    def test_participation_with_null_table_reference(self):
+    def test_superseded_participation_round_trip(self):
         entity = Participation(
             id=uuid4(),
             function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
+            created_at=self.timestamp,
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+
+        self.assert_json_round_trip(
+            entity, participation_to_dict, participation_from_dict
+        )
+
+    def test_participation_serializes_current_state(self):
+        entity = Participation(
+            id=uuid4(),
+            function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
             created_at=self.timestamp,
         )
 
         serialized = participation_to_dict(entity)
 
-        self.assertIsNone(serialized["table_reference"])
-        self.assertEqual(
-            participation_from_dict(serialized),
-            entity,
-        )
+        self.assertTrue(serialized["is_current"])
+        self.assertIsNone(serialized["superseded_by"])
 
     def test_authorization_round_trip(self):
         entity = Authorization(
@@ -110,6 +125,8 @@ class TestSerialization(unittest.TestCase):
         participation = Participation(
             id=uuid4(),
             function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
             created_at=self.timestamp,
         )
 

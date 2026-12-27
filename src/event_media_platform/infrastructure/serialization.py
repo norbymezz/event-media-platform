@@ -15,17 +15,33 @@ def participation_to_dict(entity: Participation) -> dict:
     return {
         "id": str(entity.id),
         "function_id": str(entity.function_id),
-        "created_at": entity.created_at.isoformat(),
+        "browser_reference": entity.browser_reference,
         "table_reference": entity.table_reference,
+        "created_at": entity.created_at.isoformat(),
+        "is_current": entity.is_current,
+        "superseded_by": (
+            str(entity.superseded_by)
+            if entity.superseded_by is not None
+            else None
+        ),
     }
 
 
 def participation_from_dict(data: dict) -> Participation:
+    superseded_by = data.get("superseded_by")
+
     return Participation(
         id=UUID(data["id"]),
         function_id=UUID(data["function_id"]),
+        browser_reference=data["browser_reference"],
+        table_reference=data["table_reference"],
         created_at=datetime.fromisoformat(data["created_at"]),
-        table_reference=data.get("table_reference"),
+        is_current=data["is_current"],
+        superseded_by=(
+            UUID(superseded_by)
+            if superseded_by is not None
+            else None
+        ),
     )
 
 

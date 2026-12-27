@@ -118,6 +118,21 @@ En el alcance inicial:
 - La persona autoriza el uso de su propia imagen y voz.
 - Puede grabar desde el navegador o cargar un archivo previamente grabado.
 
+La participación se identifica mediante la combinación de una referencia anónima y opaca del navegador, la función y la mesa.
+
+Para cada combinación de esos tres elementos puede existir como máximo una participación vigente.
+
+Cuando una persona inicia otra participación desde el mismo origen:
+- El sistema detecta la participación vigente.
+- La interfaz informa de su existencia y solicita confirmación explícita antes de reemplazarla.
+- Si se confirma el reemplazo, la participación anterior se conserva como registro histórico, pero deja de estar vigente.
+- La nueva participación pasa a ser la vigente.
+- La sustitución de la anterior y la creación de la nueva deben realizarse como una única operación atómica.
+
+Una participación sustituida no puede utilizarse para iniciar nuevas operaciones, registrar autorizaciones ni incorporar nuevos medios.
+
+La referencia del navegador es opaca y no contiene directamente información personal identificable.
+
 La participación constituye el vínculo entre la persona, sus autorizaciones y los medios que aporta.
 
 ### 4.6 AUTHORIZATION
@@ -445,7 +460,10 @@ La primera versión contempla:
 - Una participación individual por espectador, sin requerir inicialmente una identidad personal verificada.
 - Identificación de la función mediante QR por mesa.
 - Una participación vigente como máximo para cada combinación de referencia anónima del navegador, función y mesa.
-- Posibilidad de reemplazar una participación vigente. El reemplazo conserva la anterior como registro histórico, la invalida para nuevas operaciones y establece la nueva participación como vigente.
+- Detección de una participación vigente cuando se intenta iniciar otra desde el mismo origen.
+- Confirmación explícita antes de reemplazar una participación existente.
+- Reemplazo atómico: la participación anterior se conserva históricamente, deja de estar vigente y la nueva pasa a ser la vigente.
+- Imposibilidad de utilizar participaciones sustituidas para nuevas autorizaciones o ingestas de medios.
 - Carga de un video previamente grabado por el espectador.
 - Captura y grabación desde el navegador, previstas dentro del alcance, pero todavía no implementadas.
 - Asociación del material del espectador con medios del espectáculo.
@@ -489,12 +507,14 @@ La primera funcionalidad vertical implementada corresponde a la ingesta de video
 
 El flujo comprende:
 
-1. Verificación de la participación.
+1. Verificación de la existencia y vigencia de la participación.
 2. Verificación de autorización vigente para `INDIVIDUAL_DELIVERY`.
 3. Validación del contenido recibido.
 4. Conservación del archivo original sin modificaciones.
 5. Registro de un `MEDIA_ASSET` con procedencia `SPECTATOR_UPLOAD`.
 6. Asociación del activo con la participación.
+
+Una participación sustituida no puede incorporar nuevos medios, aunque conserve autorizaciones históricas.
 
 La autorización para `PUBLICATION` es independiente y no condiciona la ingesta ni la entrega individual.
 

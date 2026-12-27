@@ -1,37 +1,72 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Participation",
-  "description": "Representa la participación individual de una persona en una función.",
+  "description": "Represents an individual participation in a show function.",
   "type": "object",
   "properties": {
     "id": {
       "type": "string",
-      "format": "uuid",
-      "description": "Identificador único de la participación."
+      "format": "uuid"
     },
     "function_id": {
       "type": "string",
-      "format": "uuid",
-      "description": "Identificador de la función en la que participa la persona."
+      "format": "uuid"
+    },
+    "browser_reference": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Opaque anonymous browser reference."
     },
     "table_reference": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": "string",
       "minLength": 1,
-      "description": "Identificación de la mesa desde la que se inicia la participación."
+      "pattern": "\\S",
+      "description": "Reference of the table where participation starts."
     },
     "created_at": {
       "type": "string",
-      "format": "date-time",
-      "description": "Fecha y hora de inicio de la participación."
+      "format": "date-time"
+    },
+    "is_current": {
+      "type": "boolean"
+    },
+    "superseded_by": {
+      "type": ["string", "null"],
+      "format": "uuid"
     }
   },
   "required": [
     "id",
     "function_id",
-    "created_at"
+    "browser_reference",
+    "table_reference",
+    "created_at",
+    "is_current",
+    "superseded_by"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "is_current": {"const": true}
+        },
+        "required": ["is_current"]
+      },
+      "then": {
+        "properties": {
+          "superseded_by": {"type": "null"}
+        }
+      },
+      "else": {
+        "properties": {
+          "superseded_by": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    }
   ],
   "additionalProperties": false
 }

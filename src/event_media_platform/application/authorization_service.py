@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -31,6 +30,9 @@ class AuthorizationService:
         if participation is None:
             raise ValueError("Participation does not exist")
 
+        if not participation.is_current:
+            raise PermissionError("Participation is not current")
+
         return self._authorizations.record(
             participation_id=participation_id,
             purpose=purpose,
@@ -43,6 +45,11 @@ class AuthorizationService:
         participation_id: UUID,
         purpose: str,
     ) -> bool:
+        participation = self._participations.get(participation_id)
+
+        if participation is None or not participation.is_current:
+            return False
+
         authorizations = self._authorizations.get_by_participation(
             participation_id
         )

@@ -11,8 +11,11 @@ from uuid import UUID
 class Participation:
     id: UUID
     function_id: UUID
+    browser_reference: str
+    table_reference: str
     created_at: datetime
-    table_reference: str | None = None
+    is_current: bool = True
+    superseded_by: UUID | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, UUID):
@@ -21,14 +24,44 @@ class Participation:
         if not isinstance(self.function_id, UUID):
             raise TypeError("function_id debe ser UUID")
 
-        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
-            raise ValueError("created_at debe incluir zona horaria")
+        for name, value in (
+            ("browser_reference", self.browser_reference),
+            ("table_reference", self.table_reference),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"{name} debe ser un texto")
+
+            if not value.strip():
+                raise ValueError(f"{name} no puede estar vacío")
 
         if (
-            self.table_reference is not None
-            and not self.table_reference.strip()
+            not isinstance(self.created_at, datetime)
+            or self.created_at.tzinfo is None
+            or self.created_at.utcoffset() is None
         ):
-            raise ValueError("table_reference no puede estar vacío")
+            raise ValueError("created_at debe incluir zona horaria")
+
+        if not isinstance(self.is_current, bool):
+            raise TypeError("is_current debe ser boolean")
+
+        if self.superseded_by is not None:
+            if not isinstance(self.superseded_by, UUID):
+                raise TypeError("superseded_by debe ser UUID o None")
+
+            if self.superseded_by == self.id:
+                raise ValueError(
+                    "una participación no puede sustituirse a sí misma"
+                )
+
+        if self.is_current and self.superseded_by is not None:
+            raise ValueError(
+                "una participación vigente no puede tener sucesora"
+            )
+
+        if not self.is_current and self.superseded_by is None:
+            raise ValueError(
+                "una participación sustituida debe identificar su sucesora"
+            )
 
 
 @dataclass(frozen=True, slots=True)

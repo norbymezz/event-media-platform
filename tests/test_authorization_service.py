@@ -63,6 +63,8 @@ class AuthorizationServiceTests(unittest.TestCase):
         return Participation(
             id=uuid4(),
             function_id=uuid4(),
+            browser_reference="browser-test",
+            table_reference="Mesa 1",
             created_at=datetime.now(timezone.utc),
         )
 
@@ -207,6 +209,59 @@ class AuthorizationServiceTests(unittest.TestCase):
             service.is_granted(
                 participation.id,
                 "PUBLICATION",
+            )
+        )
+
+
+    def test_rejects_recording_authorization_for_superseded_participation(self):
+        participation = Participation(
+            id=uuid4(),
+            function_id=uuid4(),
+            browser_reference="browser-test",
+            table_reference="Mesa 1",
+            created_at=datetime.now(timezone.utc),
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+        service, authorizations = self.create_service(participation)
+
+        with self.assertRaisesRegex(
+            PermissionError,
+            "Participation is not current",
+        ):
+            service.record(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
+                True,
+            )
+
+        self.assertEqual(authorizations.items, {})
+
+    def test_is_not_granted_for_superseded_participation(self):
+        participation = self.create_participation()
+        service, _ = self.create_service(participation)
+
+        service.record(
+            participation.id,
+            "INDIVIDUAL_DELIVERY",
+            True,
+        )
+
+        superseded = Participation(
+            id=participation.id,
+            function_id=participation.function_id,
+            browser_reference=participation.browser_reference,
+            table_reference=participation.table_reference,
+            created_at=participation.created_at,
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+        service._participations.items[participation.id] = superseded
+
+        self.assertFalse(
+            service.is_granted(
+                participation.id,
+                "INDIVIDUAL_DELIVERY",
             )
         )
 

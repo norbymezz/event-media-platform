@@ -53,23 +53,12 @@ class TestContractCompatibility(unittest.TestCase):
     def setUp(self):
         self.timestamp = datetime.now(timezone.utc)
 
-    def test_participation_with_table_reference(self):
+    def test_current_participation_contract(self):
         entity = Participation(
             id=uuid4(),
             function_id=uuid4(),
-            created_at=self.timestamp,
+            browser_reference="browser-reference-123",
             table_reference="Mesa 12",
-        )
-
-        self.assert_contract_valid(
-            "participation.schema.json",
-            participation_to_dict(entity),
-        )
-
-    def test_participation_with_null_table_reference(self):
-        entity = Participation(
-            id=uuid4(),
-            function_id=uuid4(),
             created_at=self.timestamp,
         )
 
@@ -77,6 +66,78 @@ class TestContractCompatibility(unittest.TestCase):
             "participation.schema.json",
             participation_to_dict(entity),
         )
+
+    def test_superseded_participation_contract(self):
+        entity = Participation(
+            id=uuid4(),
+            function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
+            created_at=self.timestamp,
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+
+        self.assert_contract_valid(
+            "participation.schema.json",
+            participation_to_dict(entity),
+        )
+
+    def test_current_participation_with_successor_is_invalid(self):
+        entity = Participation(
+            id=uuid4(),
+            function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
+            created_at=self.timestamp,
+        )
+
+        data = participation_to_dict(entity)
+        data["superseded_by"] = str(uuid4())
+
+        self.assertFalse(
+            self.validators["participation.schema.json"].is_valid(data)
+        )
+
+    def test_superseded_participation_without_successor_is_invalid(self):
+        entity = Participation(
+            id=uuid4(),
+            function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
+            created_at=self.timestamp,
+            is_current=False,
+            superseded_by=uuid4(),
+        )
+
+        data = participation_to_dict(entity)
+        data["superseded_by"] = None
+
+        self.assertFalse(
+            self.validators["participation.schema.json"].is_valid(data)
+        )
+
+    def test_participation_rejects_whitespace_only_references(self):
+        entity = Participation(
+            id=uuid4(),
+            function_id=uuid4(),
+            browser_reference="browser-reference-123",
+            table_reference="Mesa 12",
+            created_at=self.timestamp,
+        )
+
+        data = participation_to_dict(entity)
+
+        for field in ("browser_reference", "table_reference"):
+            with self.subTest(field=field):
+                invalid_data = dict(data)
+                invalid_data[field] = "   "
+
+                self.assertFalse(
+                    self.validators["participation.schema.json"].is_valid(
+                        invalid_data
+                    )
+                )
 
     def test_authorization_granted(self):
         entity = Authorization(

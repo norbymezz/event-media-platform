@@ -54,7 +54,8 @@ class MediaIngestionService:
 
         if participation is None:
             raise ValueError("Participation does not exist")
-
+        if not participation.is_current:
+            raise PermissionError("Participation is not current")
         if not self._authorizations.is_granted(
             participation_id,
             "INDIVIDUAL_DELIVERY",
