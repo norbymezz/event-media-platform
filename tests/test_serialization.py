@@ -145,6 +145,7 @@ class TestSerialization(unittest.TestCase):
             created_at=self.timestamp,
             derived_from=(uuid4(),),
             technical_metadata=metadata,
+            normalization_profile_id="standard-video",
             normalization_profile_version="1.0",
         )
 
@@ -218,6 +219,7 @@ class TestSerialization(unittest.TestCase):
                 provenance="SYSTEM_GENERATED",
                 created_at=self.timestamp,
                 technical_metadata=metadata,
+                normalization_profile_id="standard-video",
                 normalization_profile_version="1.0",
             )
 

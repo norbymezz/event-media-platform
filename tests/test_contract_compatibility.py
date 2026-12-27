@@ -120,6 +120,54 @@ class TestContractCompatibility(unittest.TestCase):
             media_asset_to_dict(entity),
         )
 
+    def test_normalized_media_asset_contract(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        data["provenance"] = "NORMALIZED_VIDEO"
+        data["normalization_profile_id"] = "standard-video"
+        data["normalization_profile_version"] = "1.0"
+        data["derived_from"] = [str(uuid4())]
+
+        self.assert_contract_valid("media-asset.schema.json", data)
+
+    def test_normalization_profile_id_without_version_is_invalid(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        data["normalization_profile_id"] = "standard-video"
+        data["derived_from"] = [str(uuid4())]
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
+    def test_normalization_profile_version_without_id_is_invalid(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        data["normalization_profile_version"] = "1.0"
+        data["derived_from"] = [str(uuid4())]
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
+    def test_normalized_media_asset_requires_technical_metadata(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        data["normalization_profile_id"] = "standard-video"
+        data["normalization_profile_version"] = "1.0"
+        data["derived_from"] = [str(uuid4())]
+        del data["technical_metadata"]
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
+    def test_normalized_media_asset_requires_source_asset(self):
+        data = self.build_media_asset_data_with_video_metadata()
+        data["normalization_profile_id"] = "standard-video"
+        data["normalization_profile_version"] = "1.0"
+        data["derived_from"] = []
+
+        self.assertFalse(
+            self.validators["media-asset.schema.json"].is_valid(data)
+        )
+
     def test_media_asset_with_sources(self):
         entity = MediaAsset(
             id=uuid4(),

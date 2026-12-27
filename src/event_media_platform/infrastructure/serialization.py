@@ -155,6 +155,7 @@ def media_asset_to_dict(entity: MediaAsset) -> dict:
         "normalization_profile_version": (
             entity.normalization_profile_version
         ),
+        "normalization_profile_id": entity.normalization_profile_id,
     }
 
 
@@ -176,4 +177,5 @@ def media_asset_from_dict(data: dict) -> MediaAsset:
         normalization_profile_version=data.get(
             "normalization_profile_version"
         ),
+        normalization_profile_id=data.get("normalization_profile_id"),
     )

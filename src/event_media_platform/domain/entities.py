@@ -228,6 +228,7 @@ class MediaAsset:
     created_at: datetime
     derived_from: tuple[UUID, ...] = ()
     technical_metadata: MediaTechnicalMetadata | None = None
+    normalization_profile_id: str | None = None
     normalization_profile_version: str | None = None
 
     def __post_init__(self) -> None:
@@ -261,6 +262,24 @@ class MediaAsset:
             raise TypeError(
                 "technical_metadata debe ser MediaTechnicalMetadata o None"
             )
+
+        if (
+            (self.normalization_profile_id is None)
+            != (self.normalization_profile_version is None)
+        ):
+            raise ValueError(
+                "normalization_profile_id y normalization_profile_version "
+                "deben estar informados conjuntamente"
+            )
+
+        if self.normalization_profile_id is not None:
+            if (
+                not isinstance(self.normalization_profile_id, str)
+                or not self.normalization_profile_id.strip()
+            ):
+                raise ValueError(
+                    "normalization_profile_id debe ser un texto no vacío o None"
+                )
 
         if self.normalization_profile_version is not None:
             if (
