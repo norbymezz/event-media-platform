@@ -114,7 +114,7 @@ La restricción de unicidad sobre las participaciones vigentes debe aplicarse co
 
 ### 2.6 AUTHORIZATION
 
-Registra los permisos otorgados o denegados por una participación.
+Registra las decisiones de autorización otorgadas o denegadas por una participación.
 
 | Atributo | Tipo lógico | Obligatorio | Restricción |
 |---|---|---|---|
@@ -123,20 +123,24 @@ Registra los permisos otorgados o denegados por una participación.
 | `purpose` | String | Sí | Finalidad para la que se registra el consentimiento |
 | `granted` | Boolean | Sí | Resultado del consentimiento |
 | `recorded_at` | Timestamp | Sí | Fecha y hora del registro |
+| `decision_sequence` | Integer | Sí | Secuencia positiva y creciente por participación y finalidad |
 
 **Restricciones:**
 - Cada autorización pertenece a una participación.
 - Las autorizaciones se evalúan según la finalidad de uso.
 - La entrega individual (`INDIVIDUAL_DELIVERY`) y la publicación pública (`PUBLICATION`) son finalidades independientes.
-- `granted` permite registrar tanto decisiones afirmativas como negativas.
+- `granted` permite registrar decisiones afirmativas y negativas.
 - Las decisiones anteriores se conservan como historial.
-- Para cada combinación de `participation_id` + `purpose`, la última decisión registrada determina el permiso vigente.
+- Para cada combinación de `participation_id` + `purpose`, `decision_sequence` debe ser estrictamente creciente.
+- La combinación `participation_id` + `purpose` + `decision_sequence` es única.
+- La asignación de la secuencia y la persistencia de la decisión deben realizarse atómicamente.
+- La decisión con mayor `decision_sequence` determina el permiso vigente para esa finalidad.
 - Una decisión posterior prevalece sobre cualquier decisión anterior para la misma finalidad.
 - Una denegación posterior invalida un otorgamiento anterior para esa finalidad.
 - Una decisión sobre una finalidad no modifica las autorizaciones correspondientes a otras finalidades.
-- El orden de las decisiones debe poder determinarse inequívocamente mediante `recorded_at`.
+- `recorded_at` registra el momento de la decisión, pero no determina su precedencia.
 
-La verificación de una autorización debe considerar exclusivamente la última decisión registrada para la participación y finalidad consultadas.
+La verificación de una autorización debe considerar exclusivamente la decisión con mayor `decision_sequence` para la participación y finalidad consultadas.
 
 ### 2.7 MEDIA_ASSET
 
@@ -438,10 +442,7 @@ No se definen todavía:
 - Gestión de identidad de las personas participantes.
 - Detalles de sincronización audiovisual.
 - Historial de modificaciones de autorizaciones.
-- Integración técnica con FFmpeg y FFprobe.
 - Persistencia de perfiles de normalización e informes de conformidad.
 - Registro de activos derivados a partir de resultados de normalización conformes.
 
-Los contratos de dominio para la ejecución técnica de normalización, la validación de conformidad y sus resultados están definidos. Su implementación no implica todavía la integración con herramientas concretas de procesamiento audiovisual ni la persistencia de esos resultados.
-
-Estos aspectos se incorporarán cuando sean necesarios para los contratos o la implementación.
+Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La integración con FFmpeg y FFprobe está implementada en infraestructura. Todavía está pendiente la persistencia de perfiles de normalización e informes de conformidad, así como el registro de activos derivados a partir de resultados conformes.

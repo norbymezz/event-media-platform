@@ -75,6 +75,7 @@ class TestSerialization(unittest.TestCase):
             purpose="INDIVIDUAL_DELIVERY",
             granted=True,
             recorded_at=self.timestamp,
+            decision_sequence=1,
         )
 
         self.assert_json_round_trip(

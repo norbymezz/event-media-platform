@@ -1,4 +1,3 @@
-
 import unittest
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -6,7 +5,10 @@ from uuid import uuid4
 from event_media_platform.application.authorization_service import (
     AuthorizationService,
 )
-from event_media_platform.domain.entities import Participation
+from event_media_platform.domain.entities import (
+    Authorization,
+    Participation,
+)
 
 
 class FakeParticipationRepository:
@@ -23,16 +25,37 @@ class FakeParticipationRepository:
 class FakeAuthorizationRepository:
     def __init__(self):
         self.items = {}
+        self.sequences = {}
 
-    def add(self, authorization):
+    def record(
+        self,
+        participation_id,
+        purpose,
+        granted,
+        recorded_at,
+    ):
+        key = (participation_id, purpose)
+        sequence = self.sequences.get(key, 0) + 1
+        self.sequences[key] = sequence
+
+        authorization = Authorization(
+            id=uuid4(),
+            participation_id=participation_id,
+            purpose=purpose,
+            granted=granted,
+            recorded_at=recorded_at,
+            decision_sequence=sequence,
+        )
+
         self.items[authorization.id] = authorization
+        return authorization
 
     def get_by_participation(self, participation_id):
-        return [
+        return list(reversed([
             authorization
             for authorization in self.items.values()
             if authorization.participation_id == participation_id
-        ]
+        ]))
 
 
 class AuthorizationServiceTests(unittest.TestCase):
@@ -64,6 +87,7 @@ class AuthorizationServiceTests(unittest.TestCase):
 
         self.assertEqual(authorization.participation_id, participation.id)
         self.assertTrue(authorization.granted)
+        self.assertEqual(authorization.decision_sequence, 1)
         self.assertEqual(
             authorizations.items[authorization.id],
             authorization,
@@ -80,6 +104,7 @@ class AuthorizationServiceTests(unittest.TestCase):
         )
 
         self.assertFalse(authorization.granted)
+        self.assertEqual(authorization.decision_sequence, 1)
 
     def test_rejects_nonexistent_participation(self):
         service = AuthorizationService(
@@ -127,17 +152,24 @@ class AuthorizationServiceTests(unittest.TestCase):
 
     def test_latest_denial_overrides_previous_grant(self):
         participation = self.create_participation()
-        service, _ = self.create_service(participation)
+        service, authorizations = self.create_service(participation)
 
-        service.record(
+        first = service.record(
             participation.id,
             "INDIVIDUAL_DELIVERY",
             True,
         )
-        service.record(
+        second = service.record(
             participation.id,
             "INDIVIDUAL_DELIVERY",
             False,
+        )
+
+        self.assertEqual(first.recorded_at.tzinfo, timezone.utc)
+        self.assertEqual(second.recorded_at.tzinfo, timezone.utc)
+        self.assertLess(
+            first.decision_sequence,
+            second.decision_sequence,
         )
 
         self.assertFalse(
@@ -149,18 +181,21 @@ class AuthorizationServiceTests(unittest.TestCase):
 
     def test_authorization_purposes_are_independent(self):
         participation = self.create_participation()
-        service, _ = self.create_service(participation)
+        service, authorizations = self.create_service(participation)
 
-        service.record(
+        individual = service.record(
             participation.id,
             "INDIVIDUAL_DELIVERY",
             True,
         )
-        service.record(
+        publication = service.record(
             participation.id,
             "PUBLICATION",
             False,
         )
+
+        self.assertEqual(individual.decision_sequence, 1)
+        self.assertEqual(publication.decision_sequence, 1)
 
         self.assertTrue(
             service.is_granted(

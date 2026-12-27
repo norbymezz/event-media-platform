@@ -38,6 +38,7 @@ class Authorization:
     purpose: str
     granted: bool
     recorded_at: datetime
+    decision_sequence: int
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, UUID):
@@ -57,6 +58,15 @@ class Authorization:
             or self.recorded_at.utcoffset() is None
         ):
             raise ValueError("recorded_at debe incluir zona horaria")
+
+        if (
+            isinstance(self.decision_sequence, bool)
+            or not isinstance(self.decision_sequence, int)
+        ):
+            raise TypeError("decision_sequence debe ser un entero")
+
+        if self.decision_sequence <= 0:
+            raise ValueError("decision_sequence debe ser mayor que cero")
 
 
 

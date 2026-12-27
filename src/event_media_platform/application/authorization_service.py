@@ -1,6 +1,6 @@
 
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from event_media_platform.domain.entities import Authorization
 from event_media_platform.application.ports import (
@@ -10,6 +10,8 @@ from event_media_platform.application.ports import (
 
 
 class AuthorizationService:
+    """Gestiona las decisiones de autorización de las participaciones."""
+
     def __init__(
         self,
         participations: ParticipationRepository,
@@ -29,16 +31,12 @@ class AuthorizationService:
         if participation is None:
             raise ValueError("Participation does not exist")
 
-        authorization = Authorization(
-            id=uuid4(),
+        return self._authorizations.record(
             participation_id=participation_id,
             purpose=purpose,
             granted=granted,
             recorded_at=datetime.now(timezone.utc),
         )
-
-        self._authorizations.add(authorization)
-        return authorization
 
     def is_granted(
         self,
@@ -60,7 +58,7 @@ class AuthorizationService:
 
         latest = max(
             relevant,
-            key=lambda authorization: authorization.recorded_at,
+            key=lambda authorization: authorization.decision_sequence,
         )
 
         return latest.granted

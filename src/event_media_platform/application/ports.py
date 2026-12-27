@@ -1,5 +1,6 @@
 from typing import Protocol
 from uuid import UUID
+from datetime import datetime
 
 from event_media_platform.domain.entities import (
     Authorization,
@@ -24,7 +25,24 @@ class ParticipationRepository(Protocol):
 
 
 class AuthorizationRepository(Protocol):
-    def add(self, authorization: Authorization) -> None:
+    """Persiste decisiones de autorización con orden inequívoco.
+
+    La secuencia debe asignarse atómicamente y ser estrictamente creciente
+    para cada combinación de participation_id y purpose.
+    """
+
+    def record(
+        self,
+        participation_id: UUID,
+        purpose: str,
+        granted: bool,
+        recorded_at: datetime,
+    ) -> Authorization:
+        """Registra una decisión y devuelve su secuencia persistida.
+
+        La asignación de decision_sequence y la persistencia deben formar
+        una única operación atómica.
+        """
         ...
 
     def get_by_participation(

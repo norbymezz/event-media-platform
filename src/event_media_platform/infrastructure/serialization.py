@@ -36,6 +36,7 @@ def authorization_to_dict(entity: Authorization) -> dict:
         "purpose": entity.purpose,
         "granted": entity.granted,
         "recorded_at": entity.recorded_at.isoformat(),
+        "decision_sequence": entity.decision_sequence,
     }
 
 
@@ -46,6 +47,7 @@ def authorization_from_dict(data: dict) -> Authorization:
         purpose=data["purpose"],
         granted=data["granted"],
         recorded_at=datetime.fromisoformat(data["recorded_at"]),
+        decision_sequence=data["decision_sequence"],
     )
 
 

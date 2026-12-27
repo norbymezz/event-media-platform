@@ -85,6 +85,7 @@ class TestContractCompatibility(unittest.TestCase):
             purpose="INDIVIDUAL_DELIVERY",
             granted=True,
             recorded_at=self.timestamp,
+            decision_sequence=1,
         )
 
         self.assert_contract_valid(
@@ -99,6 +100,7 @@ class TestContractCompatibility(unittest.TestCase):
             purpose="INDIVIDUAL_DELIVERY",
             granted=False,
             recorded_at=self.timestamp,
+            decision_sequence=1,
         )
 
         self.assert_contract_valid(

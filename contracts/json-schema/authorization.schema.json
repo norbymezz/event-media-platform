@@ -27,6 +27,11 @@
       "type": "string",
       "format": "date-time",
       "description": "Fecha y hora del registro de la decisión."
+    },
+    "decision_sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Secuencia estrictamente creciente de decisiones para una misma participación y finalidad."
     }
   },
   "required": [
@@ -34,7 +39,8 @@
     "participation_id",
     "purpose",
     "granted",
-    "recorded_at"
+    "recorded_at",
+    "decision_sequence"
   ],
   "additionalProperties": false
 }

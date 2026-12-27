@@ -122,9 +122,32 @@ La participación constituye el vínculo entre la persona, sus autorizaciones y 
 
 ### 4.6 AUTHORIZATION
 
-Registra los permisos otorgados por una participación.
+Registra las decisiones de autorización otorgadas o denegadas por una participación.
 
 Las autorizaciones deben permitir determinar qué usos están habilitados para los medios asociados.
+
+Las finalidades iniciales son:
+- `INDIVIDUAL_DELIVERY`: procesamiento y entrega individual.
+- `PUBLICATION`: publicación pública.
+
+Ambas finalidades son independientes. Una decisión para una finalidad no modifica el estado de autorización de la otra.
+
+Cada decisión registra:
+- `participation_id`: participación a la que corresponde.
+- `purpose`: finalidad de la autorización.
+- `granted`: indica si el permiso fue otorgado o denegado.
+- `recorded_at`: fecha y hora del registro.
+- `decision_sequence`: secuencia que determina el orden de las decisiones.
+
+La secuencia debe ser estrictamente creciente para cada combinación de `participation_id` y `purpose`. Su asignación y la persistencia de la decisión deben constituir una única operación atómica.
+
+La decisión vigente para una finalidad es la que tiene el mayor `decision_sequence` dentro de esa combinación.
+
+Por lo tanto:
+- Una denegación posterior prevalece sobre un otorgamiento anterior.
+- Un otorgamiento posterior prevalece sobre una denegación anterior.
+- Las decisiones de finalidades diferentes mantienen secuencias independientes.
+- La fecha y hora de registro no se utiliza para resolver el orden cuando existen decisiones sucesivas.
 
 La autorización para procesamiento y entrega individual es independiente de la autorización para publicación pública.
 
@@ -496,7 +519,7 @@ El servicio de aplicación realiza las comprobaciones de conformidad sobre los m
 
 La validación distingue entre resultados conformes, no conformes e indeterminados.
 
-La implementación establece la separación entre ejecución técnica y validación de conformidad. Todavía no incluye la integración con FFmpeg y FFprobe ni la persistencia de los resultados de normalización.
+La implementación incluye la integración técnica con FFmpeg y FFprobe mediante un adaptador de infraestructura. La persistencia de los resultados de normalización y de los informes de conformidad todavía no está implementada.
 
 ### 9.3 Infraestructura pendiente
 

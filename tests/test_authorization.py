@@ -19,6 +19,7 @@ class TestAuthorization(unittest.TestCase):
             purpose="INDIVIDUAL_DELIVERY",
             granted=True,
             recorded_at=self.recorded_at,
+            decision_sequence=1,
         )
 
         self.assertEqual(authorization.id, self.authorization_id)
@@ -34,6 +35,7 @@ class TestAuthorization(unittest.TestCase):
             purpose="INDIVIDUAL_DELIVERY",
             granted=False,
             recorded_at=self.recorded_at,
+            decision_sequence=1,
         )
 
         self.assertFalse(authorization.granted)
@@ -46,6 +48,7 @@ class TestAuthorization(unittest.TestCase):
                 purpose="INDIVIDUAL_DELIVERY",
                 granted=True,
                 recorded_at=self.recorded_at,
+                decision_sequence=1,
             )
 
     def test_rejects_invalid_participation_id(self):
@@ -56,6 +59,7 @@ class TestAuthorization(unittest.TestCase):
                 purpose="INDIVIDUAL_DELIVERY",
                 granted=True,
                 recorded_at=self.recorded_at,
+                decision_sequence=1,
             )
 
     def test_rejects_empty_purpose(self):
@@ -66,6 +70,7 @@ class TestAuthorization(unittest.TestCase):
                 purpose="   ",
                 granted=True,
                 recorded_at=self.recorded_at,
+                decision_sequence=1,
             )
 
     def test_rejects_non_boolean_granted(self):
@@ -76,6 +81,7 @@ class TestAuthorization(unittest.TestCase):
                 purpose="INDIVIDUAL_DELIVERY",
                 granted=1,
                 recorded_at=self.recorded_at,
+                decision_sequence=1,
             )
 
     def test_rejects_naive_datetime(self):
@@ -86,6 +92,7 @@ class TestAuthorization(unittest.TestCase):
                 purpose="INDIVIDUAL_DELIVERY",
                 granted=True,
                 recorded_at=datetime.now(),
+                decision_sequence=1,
             )
 
     def test_is_immutable(self):
@@ -95,11 +102,55 @@ class TestAuthorization(unittest.TestCase):
             purpose="INDIVIDUAL_DELIVERY",
             granted=True,
             recorded_at=self.recorded_at,
+            decision_sequence=1,
         )
 
         with self.assertRaises(AttributeError):
             authorization.granted = False
 
+    def test_rejects_zero_decision_sequence(self):
+        with self.assertRaises(ValueError):
+            Authorization(
+                id=self.authorization_id,
+                participation_id=self.participation_id,
+                purpose="INDIVIDUAL_DELIVERY",
+                granted=True,
+                recorded_at=self.recorded_at,
+                decision_sequence=0,
+            )
+
+    def test_rejects_negative_decision_sequence(self):
+        with self.assertRaises(ValueError):
+            Authorization(
+                id=self.authorization_id,
+                participation_id=self.participation_id,
+                purpose="INDIVIDUAL_DELIVERY",
+                granted=True,
+                recorded_at=self.recorded_at,
+                decision_sequence=-1,
+            )
+
+    def test_rejects_boolean_decision_sequence(self):
+        with self.assertRaises(TypeError):
+            Authorization(
+                id=self.authorization_id,
+                participation_id=self.participation_id,
+                purpose="INDIVIDUAL_DELIVERY",
+                granted=True,
+                recorded_at=self.recorded_at,
+                decision_sequence=True,
+            )
+
+    def test_rejects_non_integer_decision_sequence(self):
+        with self.assertRaises(TypeError):
+            Authorization(
+                id=self.authorization_id,
+                participation_id=self.participation_id,
+                purpose="INDIVIDUAL_DELIVERY",
+                granted=True,
+                recorded_at=self.recorded_at,
+                decision_sequence=1.5,
+            )
 
 if __name__ == "__main__":
     unittest.main()
