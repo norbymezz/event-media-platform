@@ -1,4 +1,4 @@
-# Event Media Platform
+﻿# Event Media Platform
 
 Plataforma modular para capturar, sincronizar, componer y distribuir contenido audiovisual generado por espectadores en eventos en vivo.
 
@@ -81,7 +81,51 @@ Incluye:
 
 Las pruebas automatizadas incluyen una prueba concurrente de escritura de autorizaciones con ocho workers y ocho decisiones por worker.
 
-La persistencia de activos audiovisuales, sus relaciones de derivación y su asociación N:M con participaciones está implementada. El almacenamiento físico de archivos y la persistencia de resultados de normalización todavía están pendientes.
+La persistencia de activos audiovisuales, sus relaciones de derivación y su asociación N:M con participaciones está implementada.
+
+### Almacenamiento físico de archivos
+
+La infraestructura incluye `LocalFileMediaStorage`, un adaptador de almacenamiento local de archivos.
+
+Sus características son:
+
+- Escritura por bloques para evitar cargar el archivo completo en memoria durante el almacenamiento.
+- Cálculo de tamaño y huella SHA-256 durante la escritura.
+- Escritura inicial en un archivo temporal.
+- Sincronización de los datos antes de publicar el archivo.
+- Publicación sin sobrescribir un archivo existente.
+- Eliminación del archivo temporal después de completar la operación o ante un fallo.
+- Límite configurable de tamaño, con un valor predeterminado de 2 GiB.
+- Tamaño de bloque configurable, con un valor predeterminado de 1 MiB.
+
+El recibo de almacenamiento contiene el tamaño en bytes y la huella SHA-256.
+
+La operación `retrieve` devuelve actualmente el contenido completo como `bytes`. Una futura operación HTTP de descarga deberá transmitir el contenido por bloques para evitar consumos de memoria proporcionales al tamaño del archivo.
+
+El almacenamiento físico está implementado como adaptador de infraestructura, pero todavía no está integrado en el flujo web de carga de archivos.
+
+### Validación del contenido audiovisual
+
+La infraestructura incluye `FFprobeMediaContentValidator`, que utiliza el ejecutable externo FFprobe para inspeccionar archivos audiovisuales.
+
+La validación comprueba:
+
+- Que el archivo no esté vacío.
+- Que FFprobe pueda inspeccionar su contenido.
+- Que el contenedor audiovisual pueda identificarse.
+- Que exista al menos una pista de video real.
+- Que las pistas de audio sean opcionales.
+- Que una imagen adjunta (`attached_pic`), como la portada de un archivo de audio, no se considere una pista de video válida.
+
+El validador escribe temporalmente el contenido recibido para que FFprobe pueda inspeccionarlo. El archivo temporal se elimina después de la operación, incluso cuando la validación falla.
+
+La ejecución de FFprobe tiene un timeout configurable. Los errores de ejecución, los archivos inválidos y la ausencia de una pista de video producen un error de validación.
+
+Esta validación comprueba la estructura reconocida por FFprobe, pero no garantiza que todos los cuadros del video puedan decodificarse correctamente.
+
+FFprobe es un ejecutable externo y debe estar disponible en el `PATH` del sistema. No se incorpora una dependencia Python para FFmpeg.
+
+El adaptador está implementado y probado, pero todavía no está integrado en el flujo web de carga de archivos.
 
 ### Interfaz web y punto de entrada
 
@@ -163,9 +207,11 @@ python -m pip install -r requirements.txt
 python -m pip install -r requirements-dev.txt
 ```
 
+FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema.
+
 ## Verificación automatizada
 
-Última ejecución registrada de la suite automatizada: **271 pruebas aprobadas**.
+Última ejecución registrada de la suite automatizada: **299 pruebas aprobadas**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
@@ -174,11 +220,26 @@ $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
 ```
 
+### Verificación real de FFprobe
+
+Se realizaron pruebas de integración con el ejecutable FFprobe sobre archivos de prueba reales.
+
+Resultados verificados:
+
+- Video MP4 con audio: aceptado.
+- Video MP4 sin audio: aceptado.
+- Archivo MP3 con imagen de portada, pero sin video: rechazado.
+- Archivo MP4 corrupto: rechazado.
+
+Resultado: **4 de 4 casos correctos**.
+
 ## Próximas tareas
 
-1. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
-2. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
-3. Implementar la generación y validación de códigos QR físicos.
-4. Continuar con la integración de ingesta audiovisual y las etapas posteriores de producción y entrega individual.
+1. Implementar el endpoint HTTP de carga de archivos desde dispositivos móviles.
+2. Integrar el almacenamiento físico y la validación FFprobe en el flujo de ingesta.
+3. Verificar la transferencia, integridad y asociación de archivos con las participaciones.
+4. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
+5. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
+6. Implementar la generación y validación de códigos QR físicos.
 
 El reinicio del entorno de demostración todavía no está implementado. Su alcance previsto es eliminar los datos de participaciones y autorizaciones de prueba, conservando la función y las mesas configuradas.

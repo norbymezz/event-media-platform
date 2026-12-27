@@ -1,0 +1,159 @@
+import hashlib
+import tempfile
+import unittest
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from event_media_platform.infrastructure.storage.local_file_media_storage import (
+    LocalFileMediaStorage,
+)
+
+
+class LocalFileMediaStorageTests(unittest.TestCase):
+    """Pruebas del almacenamiento físico local de archivos audiovisuales."""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name) / "media"
+        self.storage = LocalFileMediaStorage(
+            self.root,
+            max_file_size_bytes=20,
+            chunk_size_bytes=4,
+        )
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_store_and_retrieve_bytes(self) -> None:
+        media_id = uuid4()
+        content = b"video-content"
+
+        self.storage.store(media_id, content)
+
+        self.assertEqual(self.storage.retrieve(media_id), content)
+
+    def test_store_stream_writes_in_blocks_and_returns_integrity_data(self) -> None:
+        media_id = uuid4()
+        content = b"0123456789"
+
+        receipt = self.storage.store_stream(
+            media_id,
+            BytesIO(content),
+        )
+
+        self.assertEqual(receipt.size_bytes, len(content))
+        self.assertEqual(receipt.sha256, hashlib.sha256(content).hexdigest())
+        self.assertEqual(self.storage.retrieve(media_id), content)
+
+    def test_retries_temporary_file_cleanup_after_transient_failure(self) -> None:
+        media_id = uuid4()
+        content = b"video-content"
+        original_unlink = Path.unlink
+        temporary_unlink_attempts = 0
+
+        def fail_first_temporary_unlink(
+            path: Path,
+            *args: object,
+            **kwargs: object,
+        ) -> None:
+            nonlocal temporary_unlink_attempts
+
+            if path.suffix == ".tmp":
+                temporary_unlink_attempts += 1
+
+                if temporary_unlink_attempts == 1:
+                    raise PermissionError("temporary file is temporarily locked")
+
+            original_unlink(path, *args, **kwargs)
+
+        # Simula un bloqueo transitorio del temporal después de publicar
+        # el destino. El segundo intento debe completar la limpieza.
+        with patch.object(
+            Path,
+            "unlink",
+            new=fail_first_temporary_unlink,
+        ):
+            receipt = self.storage.store_stream(
+                media_id,
+                BytesIO(content),
+            )
+
+        self.assertEqual(receipt.size_bytes, len(content))
+        self.assertEqual(receipt.sha256, hashlib.sha256(content).hexdigest())
+        self.assertEqual(self.storage.retrieve(media_id), content)
+        self.assertEqual(temporary_unlink_attempts, 2)
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
+
+    def test_rejects_file_exceeding_configured_limit(self) -> None:
+        media_id = uuid4()
+
+        with self.assertRaisesRegex(ValueError, "tamaño máximo"):
+            self.storage.store_stream(
+                media_id,
+                BytesIO(b"x" * 21),
+            )
+
+        self.assertIsNone(self.storage.retrieve(media_id))
+        self.assertEqual(list(self.root.glob("*.tmp")), [])
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
+
+    def test_does_not_overwrite_existing_file(self) -> None:
+        media_id = uuid4()
+        self.storage.store(media_id, b"original")
+
+        with self.assertRaises(FileExistsError):
+            self.storage.store(media_id, b"replacement")
+
+        self.assertEqual(self.storage.retrieve(media_id), b"original")
+
+    def test_removes_temporary_file_when_source_fails(self) -> None:
+        class FailingSource:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def read(self, size: int) -> bytes:
+                self.calls += 1
+                if self.calls == 1:
+                    return b"part"
+                raise OSError("source interrupted")
+
+        media_id = uuid4()
+
+        with self.assertRaisesRegex(OSError, "interrupted"):
+            self.storage.store_stream(media_id, FailingSource())
+
+        self.assertIsNone(self.storage.retrieve(media_id))
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
+
+    def test_delete_is_idempotent(self) -> None:
+        media_id = uuid4()
+        self.storage.store(media_id, b"content")
+
+        self.storage.delete(media_id)
+        self.storage.delete(media_id)
+
+        self.assertIsNone(self.storage.retrieve(media_id))
+
+    def test_retrieve_unknown_asset_returns_none(self) -> None:
+        self.assertIsNone(self.storage.retrieve(uuid4()))
+
+    def test_rejects_invalid_identifier(self) -> None:
+        with self.assertRaises(TypeError):
+            self.storage.retrieve("not-a-uuid")
+
+    def test_rejects_invalid_content_type(self) -> None:
+        with self.assertRaises(TypeError):
+            self.storage.store(uuid4(), "not-bytes")
+
+    def test_rejects_invalid_configuration(self) -> None:
+        with self.assertRaises(ValueError):
+            LocalFileMediaStorage(self.root, max_file_size_bytes=0)
+
+        with self.assertRaises(ValueError):
+            LocalFileMediaStorage(self.root, chunk_size_bytes=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

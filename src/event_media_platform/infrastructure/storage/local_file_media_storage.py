@@ -1,0 +1,165 @@
+import hashlib
+import os
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import BinaryIO
+from uuid import UUID
+
+
+@dataclass(frozen=True, slots=True)
+class StorageReceipt:
+    """Describe el resultado verificable de almacenar un archivo."""
+
+    size_bytes: int
+    sha256: str
+
+
+class LocalFileMediaStorage:
+    """Almacenamiento local de originales identificados mediante UUID.
+
+    Los archivos se escriben primero en un temporal ubicado en el mismo
+    directorio de destino. Una vez completada la escritura, se publican
+    mediante un enlace atómico que no reemplaza archivos existentes.
+
+    El método store_stream permite transferir contenido por bloques,
+    limitando el uso de memoria independientemente del tamaño del archivo.
+    """
+
+    def __init__(
+        self,
+        root_directory: str | Path,
+        *,
+        max_file_size_bytes: int = 2 * 1024 * 1024 * 1024,
+        chunk_size_bytes: int = 1024 * 1024,
+    ) -> None:
+        if (
+            isinstance(max_file_size_bytes, bool)
+            or not isinstance(max_file_size_bytes, int)
+            or max_file_size_bytes <= 0
+        ):
+            raise ValueError("max_file_size_bytes debe ser un entero positivo")
+
+        if (
+            isinstance(chunk_size_bytes, bool)
+            or not isinstance(chunk_size_bytes, int)
+            or chunk_size_bytes <= 0
+        ):
+            raise ValueError("chunk_size_bytes debe ser un entero positivo")
+
+        self._root = Path(root_directory).resolve()
+        self._max_file_size_bytes = max_file_size_bytes
+        self._chunk_size_bytes = chunk_size_bytes
+
+    def store(self, media_asset_id: UUID, content: bytes) -> None:
+        """Almacena contenido en memoria mediante la misma ruta segura."""
+        if not isinstance(content, bytes):
+            raise TypeError("content debe ser bytes")
+
+        from io import BytesIO
+
+        self.store_stream(media_asset_id, BytesIO(content))
+
+    def store_stream(
+        self,
+        media_asset_id: UUID,
+        source: BinaryIO,
+    ) -> StorageReceipt:
+        """Escribe un flujo por bloques y devuelve tamaño y SHA-256.
+
+        Si la lectura, escritura o publicación falla, intenta eliminar el temporal.
+        El destino nunca se publica parcialmente ni se sobrescribe.
+        """
+        if not isinstance(media_asset_id, UUID):
+            raise TypeError("media_asset_id debe ser UUID")
+
+        if not callable(getattr(source, "read", None)):
+            raise TypeError("source debe permitir lectura mediante read()")
+
+        self._root.mkdir(parents=True, exist_ok=True)
+        destination = self._path_for(media_asset_id)
+
+        temporary_path: Path | None = None
+        digest = hashlib.sha256()
+        total_bytes = 0
+
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                prefix=f".{media_asset_id}.",
+                suffix=".tmp",
+                dir=self._root,
+                delete=False,
+            ) as temporary_file:
+                temporary_path = Path(temporary_file.name)
+
+                while True:
+                    chunk = source.read(self._chunk_size_bytes)
+
+                    if not isinstance(chunk, bytes):
+                        raise TypeError("source.read() debe devolver bytes")
+
+                    if not chunk:
+                        break
+
+                    total_bytes += len(chunk)
+
+                    if total_bytes > self._max_file_size_bytes:
+                        raise ValueError(
+                            "El archivo supera el tamaño máximo permitido"
+                        )
+
+                    temporary_file.write(chunk)
+                    digest.update(chunk)
+
+                temporary_file.flush()
+                os.fsync(temporary_file.fileno())
+
+            # El enlace crea el destino sin reemplazar uno ya existente.
+            # Al estar en el mismo directorio, la publicación es atómica.
+            os.link(temporary_path, destination)
+
+            try:
+                temporary_path.unlink()
+            except OSError:
+                # El destino ya está publicado. Se conserva la referencia
+                # para que el bloque finally intente limpiar el temporal
+                # una segunda vez sin invalidar la publicación.
+                pass
+            else:
+                temporary_path = None
+
+            return StorageReceipt(
+                size_bytes=total_bytes,
+                sha256=digest.hexdigest(),
+            )
+
+        finally:
+            if temporary_path is not None:
+                try:
+                    # La limpieza es de mejor esfuerzo: no debe ocultar
+                    # el error original ni invalidar un destino publicado.
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    # Si el sistema operativo impide eliminarlo, el archivo
+                    # temporal puede quedar pendiente de limpieza posterior.
+                    pass
+
+    def retrieve(self, media_asset_id: UUID) -> bytes | None:
+        """Devuelve el contenido almacenado o None si no existe."""
+        path = self._path_for(media_asset_id)
+
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+
+    def delete(self, media_asset_id: UUID) -> None:
+        """Elimina un archivo; la operación es idempotente."""
+        self._path_for(media_asset_id).unlink(missing_ok=True)
+
+    def _path_for(self, media_asset_id: UUID) -> Path:
+        if not isinstance(media_asset_id, UUID):
+            raise TypeError("media_asset_id debe ser UUID")
+
+        return self._root / f"{media_asset_id}.media"
