@@ -35,11 +35,19 @@ class AuthorizationRepository(Protocol):
 
 
 class MediaNormalizer(Protocol):
+    """Puerto técnico para transformar e inspeccionar contenido audiovisual.
+
+    La implementación puede utilizar FFmpeg, FFprobe u otra tecnología.
+    Debe devolver el resultado de la ejecución, pero no decidir si cumple
+    el perfil: esa responsabilidad corresponde al servicio de aplicación.
+    """
+
     def normalize(
         self,
         content: bytes,
         profile: NormalizationProfile,
     ) -> NormalizationExecutionResult:
+        """Ejecuta la transformación y devuelve su resultado técnico."""
         ...
 
 

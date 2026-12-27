@@ -399,75 +399,257 @@ class NormalizationResult:
             )
 
 
-class NormalizationStatus(str, Enum):
-    """Possible outcomes of an audiovisual normalization operation."""
+class NormalizationExecutionStatus(str, Enum):
+    """Resultado técnico de la ejecución de una normalización."""
 
-    SUCCESS = "SUCCESS"
-    NON_COMPLIANT = "NON_COMPLIANT"
+    COMPLETED = "COMPLETED"
     FAILED = "FAILED"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class NormalizationExecutionResult:
-    """
-    Structured outcome of a normalization operation.
+    """Describe exclusivamente el resultado de ejecutar la transformación.
 
-    A non-compliant result retains the technical output for diagnosis.
-    A failed operation does not expose an incomplete normalization result.
+    COMPLETED significa que la transformación terminó y produjo un resultado
+    inspeccionable. No implica que ese resultado cumpla el perfil solicitado.
+
+    FAILED significa que no se obtuvo un resultado técnico completo que pueda
+    someterse a validación.
     """
 
-    status: NormalizationStatus
+    status: NormalizationExecutionStatus
     normalization_result: NormalizationResult | None = None
     failure_reason: str | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.status, NormalizationStatus):
-            raise TypeError("status must be a NormalizationStatus")
+        if not isinstance(self.status, NormalizationExecutionStatus):
+            raise TypeError(
+                "status debe ser NormalizationExecutionStatus"
+            )
 
         if (
             self.normalization_result is not None
-            and not isinstance(self.normalization_result, NormalizationResult)
+            and not isinstance(
+                self.normalization_result,
+                NormalizationResult,
+            )
         ):
             raise TypeError(
-                "normalization_result must be a NormalizationResult or None"
+                "normalization_result debe ser NormalizationResult o None"
             )
 
         if self.failure_reason is not None:
             if not isinstance(self.failure_reason, str):
-                raise TypeError("failure_reason must be a string or None")
+                raise TypeError(
+                    "failure_reason debe ser un texto o None"
+                )
 
             if not self.failure_reason.strip():
-                raise ValueError("failure_reason cannot be empty")
+                raise ValueError(
+                    "failure_reason no puede estar vacío"
+                )
 
-        if self.status == NormalizationStatus.SUCCESS:
+        if self.status == NormalizationExecutionStatus.COMPLETED:
             if self.normalization_result is None:
                 raise ValueError(
-                    "SUCCESS requires a normalization_result"
+                    "COMPLETED requiere normalization_result"
                 )
 
             if self.failure_reason is not None:
                 raise ValueError(
-                    "SUCCESS cannot have a failure_reason"
+                    "COMPLETED no admite failure_reason"
                 )
 
-        elif self.status == NormalizationStatus.NON_COMPLIANT:
-            if self.normalization_result is None:
-                raise ValueError(
-                    "NON_COMPLIANT requires a normalization_result"
-                )
-
-            if self.failure_reason is None:
-                raise ValueError(
-                    "NON_COMPLIANT requires a failure_reason"
-                )
-
-        elif self.status == NormalizationStatus.FAILED:
+        elif self.status == NormalizationExecutionStatus.FAILED:
             if self.normalization_result is not None:
                 raise ValueError(
-                    "FAILED cannot have a normalization_result"
+                    "FAILED no puede contener normalization_result"
                 )
 
             if self.failure_reason is None:
                 raise ValueError(
-                    "FAILED requires a failure_reason"
+                    "FAILED requiere failure_reason"
                 )
+
+
+class NormalizationCheckStatus(str, Enum):
+    """Estado de una comprobación individual de conformidad."""
+
+    PASS = "PASS"
+    FAIL = "FAIL"
+    INDETERMINATE = "INDETERMINATE"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizationCheck:
+    """Resultado de evaluar un criterio concreto del perfil.
+
+    expected y observed conservan la expectativa y la evidencia utilizada.
+    reason explica el resultado, especialmente cuando no puede determinarse
+    la conformidad.
+
+    NOT_APPLICABLE indica que el criterio no corresponde al caso evaluado.
+    No debe utilizarse para ocultar información técnica desconocida.
+    """
+
+    criterion_id: str
+    status: NormalizationCheckStatus
+    expected: str | None = None
+    observed: str | None = None
+    reason: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.criterion_id, str)
+            or not self.criterion_id.strip()
+        ):
+            raise ValueError(
+                "criterion_id debe ser un texto no vacío"
+            )
+
+        if not isinstance(self.status, NormalizationCheckStatus):
+            raise TypeError(
+                "status debe ser NormalizationCheckStatus"
+            )
+
+        for name, value in (
+            ("expected", self.expected),
+            ("observed", self.observed),
+            ("reason", self.reason),
+        ):
+            if value is not None:
+                if not isinstance(value, str):
+                    raise TypeError(
+                        f"{name} debe ser un texto o None"
+                    )
+
+                if not value.strip():
+                    raise ValueError(
+                        f"{name} no puede estar vacío"
+                    )
+
+
+class NormalizationValidationStatus(str, Enum):
+    """Estado agregado de la validación de un resultado normalizado."""
+
+    COMPLIANT = "COMPLIANT"
+    NON_COMPLIANT = "NON_COMPLIANT"
+    INDETERMINATE = "INDETERMINATE"
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizationValidationReport:
+    """Informe completo de conformidad respecto de un perfil versionado.
+
+    El estado global se calcula a partir de todos los checks:
+    - Cualquier FAIL determina NON_COMPLIANT.
+    - Sin FAIL, cualquier INDETERMINATE determina INDETERMINATE.
+    - Los restantes casos determinan COMPLIANT.
+
+    NOT_APPLICABLE no participa en la agregación. Los checks se conservan
+    íntegramente para permitir auditoría y diagnóstico.
+    """
+
+    profile_id: str
+    profile_version: str
+    checks: tuple[NormalizationCheck, ...]
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("profile_id", self.profile_id),
+            ("profile_version", self.profile_version),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"{name} debe ser un texto no vacío"
+                )
+
+        if not isinstance(self.checks, tuple):
+            raise TypeError("checks debe ser una tupla")
+
+        if not self.checks:
+            raise ValueError(
+                "checks debe contener al menos una comprobación"
+            )
+
+        if any(
+            not isinstance(check, NormalizationCheck)
+            for check in self.checks
+        ):
+            raise TypeError(
+                "todos los elementos de checks deben ser NormalizationCheck"
+            )
+
+        criterion_ids = tuple(
+            check.criterion_id for check in self.checks
+        )
+
+        if len(criterion_ids) != len(set(criterion_ids)):
+            raise ValueError(
+                "checks no puede repetir criterion_id"
+            )
+
+    @property
+    def status(self) -> NormalizationValidationStatus:
+        """Calcula la conformidad global sin permitir estados contradictorios."""
+
+        statuses = {check.status for check in self.checks}
+
+        if NormalizationCheckStatus.FAIL in statuses:
+            return NormalizationValidationStatus.NON_COMPLIANT
+
+        if NormalizationCheckStatus.INDETERMINATE in statuses:
+            return NormalizationValidationStatus.INDETERMINATE
+
+        # PASS y NOT_APPLICABLE son compatibles con la conformidad.
+        return NormalizationValidationStatus.COMPLIANT
+
+
+@dataclass(frozen=True, slots=True)
+class MediaNormalizationResult:
+    """Combina la ejecución técnica y su validación de conformidad.
+
+    Una ejecución fallida no genera informe porque no existe un resultado
+    completo que pueda validarse. Una ejecución completada siempre debe
+    acompañarse de un informe, incluso si este resulta indeterminado o no
+    conforme.
+    """
+
+    execution: NormalizationExecutionResult
+    validation_report: NormalizationValidationReport | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(
+            self.execution,
+            NormalizationExecutionResult,
+        ):
+            raise TypeError(
+                "execution debe ser NormalizationExecutionResult"
+            )
+
+        if (
+            self.validation_report is not None
+            and not isinstance(
+                self.validation_report,
+                NormalizationValidationReport,
+            )
+        ):
+            raise TypeError(
+                "validation_report debe ser "
+                "NormalizationValidationReport o None"
+            )
+
+        if (
+            self.execution.status
+            == NormalizationExecutionStatus.COMPLETED
+        ):
+            if self.validation_report is None:
+                raise ValueError(
+                    "una ejecución completada requiere validation_report"
+                )
+
+        elif self.validation_report is not None:
+            raise ValueError(
+                "una ejecución fallida no puede tener validation_report"
+            )

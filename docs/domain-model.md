@@ -15,9 +15,17 @@ El modelo representa tanto la planificación de un espectáculo como su ejecuci�
 | `FUNCTION` | Representa una realización concreta del espectáculo. |
 | `FUNCTION_SEGMENT` | Registra la ocurrencia de un segmento durante una función concreta. |
 | `PARTICIPATION` | Representa la participación individual de una persona en una función. |
-| `AUTHORIZATION` | Registra los permisos otorgados por una participación. |
+| `AUTHORIZATION` | Registra los permisos otorgados o denegados por una participación. |
 | `MEDIA_ASSET` | Representa un archivo audiovisual físico. |
 | `PRODUCTION` | Representa una producción audiovisual asociada a una función. |
+| `NORMALIZATION_PROFILE` | Define una configuración inmutable y versionada de normalización audiovisual. |
+| `NORMALIZATION_RESULT` | Contiene el contenido transformado y los metadatos técnicos de origen y salida. |
+| `NORMALIZATION_EXECUTION_RESULT` | Representa el resultado de la ejecución técnica de normalización. |
+| `NORMALIZATION_CHECK` | Representa la comprobación individual de un criterio de conformidad. |
+| `NORMALIZATION_VALIDATION_REPORT` | Reúne las comprobaciones y determina el estado global de conformidad respecto de un perfil. |
+| `MEDIA_NORMALIZATION_RESULT` | Integra el resultado de ejecución técnica y el informe de validación, cuando corresponde. |
+
+`MEDIA_NORMALIZER` es un puerto de aplicación y no una entidad del dominio.
 
 ## 3. Relaciones
 
@@ -196,29 +204,186 @@ La relación entre producción y medios deberá permitir registrar posteriorment
 
 ### 4.9 Normalización audiovisual
 
-La normalización utiliza dos contratos independientes:
+La normalización audiovisual comprende tres responsabilidades diferenciadas:
 
-**NORMALIZATION_PROFILE**
+1. Ejecución técnica de la transformación y obtención de metadatos.
+2. Validación de conformidad respecto de un perfil.
+3. Registro eventual del archivo resultante como un nuevo `MEDIA_ASSET`.
 
-Define una configuración inmutable y versionada. Establece el contenedor, los parámetros de video, los límites dimensionales y temporales, los requisitos de audio cuando correspondan y las políticas de orientación y escalado.
+Estas responsabilidades utilizan los siguientes contratos.
 
-**NORMALIZATION_RESULT**
+#### NORMALIZATION_PROFILE
 
-Contiene los bytes transformados y los metadatos técnicos inspeccionados del archivo original y del resultado.
+Define una configuración inmutable y versionada de normalización audiovisual.
 
-**MEDIA_NORMALIZER**
+Establece:
+- Contenedor de salida.
+- Códec y parámetros de video.
+- Formato de píxel y profundidad de bits.
+- Límites dimensionales y temporales.
+- Requisitos de audio, cuando correspondan.
+- Políticas de orientación y escalado.
 
-Es un puerto de aplicación que define la operación de normalización. Recibe el contenido original y un `NORMALIZATION_PROFILE`, y devuelve un `NORMALIZATION_RESULT`.
+La combinación de `profile_id` y `version` identifica una configuración determinada.
 
-El normalizador no almacena archivos, registra activos ni determina la conformidad del resultado. La inspección técnica necesaria para producir los metadatos forma parte de su implementación.
+Los requisitos de códec y frecuencia de muestreo de audio deben estar definidos conjuntamente o ambos ausentes.
 
-La aplicación verifica que los metadatos de salida cumplan el perfil solicitado. Solo después de esa validación podrá crear un nuevo `MEDIA_ASSET`, registrar su procedencia mediante `derived_from` y guardar la versión del perfil aplicado.
+Cuando el perfil no establece requisitos específicos de audio, no se imponen restricciones sobre el códec ni la frecuencia de muestreo. Sin embargo, debe preservarse la presencia o ausencia de una pista de audio.
 
-La aplicación verifica que los metadatos de salida cumplan el perfil solicitado. Esta verificación incluye la conservación de la relación de aspecto de presentación (DAR), calculada a partir de las dimensiones y del SAR de origen y salida. Los cálculos de estas relaciones deben conservar la precisión racional, sin conversiones intermedias a punto flotante.
+Cuando el original no contiene audio, el proceso no debe generar una pista artificial.
 
-Solo después de esa validación podrá crear un nuevo `MEDIA_ASSET`, registrar su procedencia mediante `derived_from` y guardar la versión del perfil aplicado.
+#### NORMALIZATION_RESULT
 
-El original permanece inmutable. Un error de normalización no invalida ni elimina una ingesta original exitosa.
+Contiene el resultado técnico de la transformación:
+
+- `content`: bytes del archivo transformado.
+- `source_metadata`: metadatos técnicos del archivo original.
+- `output_metadata`: metadatos técnicos del archivo resultante.
+
+No representa un `MEDIA_ASSET`, no implica persistencia ni registra relaciones de procedencia.
+
+Tampoco determina la conformidad del resultado. Esta responsabilidad corresponde al servicio de aplicación encargado de validar los metadatos respecto del perfil solicitado.
+
+#### MEDIA_NORMALIZER
+
+Es un puerto de aplicación que define la operación de normalización.
+
+Recibe el contenido original y un `NORMALIZATION_PROFILE`, y devuelve un `NORMALIZATION_EXECUTION_RESULT`.
+
+Su implementación se encarga de realizar la transformación y obtener los metadatos técnicos necesarios. No almacena archivos, registra activos ni determina la conformidad respecto del perfil.
+
+La integración concreta con herramientas de procesamiento e inspección audiovisual constituye una responsabilidad de infraestructura.
+
+#### NORMALIZATION_EXECUTION_RESULT
+
+Representa el resultado de la ejecución técnica de normalización.
+
+Contiene:
+- `status`: estado de la ejecución (`COMPLETED` o `FAILED`).
+- `normalization_result`: resultado técnico, cuando la ejecución se completa.
+- `failure_reason`: motivo del fallo, cuando la ejecución falla.
+
+Se establecen las siguientes invariantes:
+
+- Una ejecución `COMPLETED` debe contener un `NORMALIZATION_RESULT` y no debe contener `failure_reason`.
+- Una ejecución `FAILED` debe contener `failure_reason` y no debe contener un `NORMALIZATION_RESULT`.
+
+La finalización de la ejecución técnica no implica que el archivo resultante cumpla el perfil solicitado.
+
+#### NORMALIZATION_CHECK
+
+Representa la comprobación individual de un criterio de conformidad.
+
+Contiene:
+- `criterion_id`: identificador del criterio evaluado.
+- `status`: estado de la comprobación.
+- `expected`: condición o valor esperado.
+- `observed`: valor observado.
+- `reason`: explicación del resultado, cuando corresponda.
+
+Los estados posibles son:
+
+| Estado | Significado |
+|---|---|
+| `PASS` | El criterio se cumple. |
+| `FAIL` | El criterio no se cumple. |
+| `INDETERMINATE` | No hay información suficiente para determinar su cumplimiento. |
+| `NOT_APPLICABLE` | El criterio no corresponde al caso evaluado. |
+
+`NOT_APPLICABLE` no debe utilizarse para representar información desconocida o ausente. La falta de información necesaria para evaluar un criterio produce `INDETERMINATE`.
+
+#### NORMALIZATION_VALIDATION_REPORT
+
+Reúne las comprobaciones realizadas sobre el resultado de una ejecución respecto de una versión determinada de un perfil.
+
+Contiene:
+- `profile_id`.
+- `profile_version`.
+- `checks`: conjunto de comprobaciones individuales.
+- Estado global de conformidad.
+
+El conjunto de comprobaciones no puede estar vacío y no puede contener identificadores de criterio duplicados.
+
+El estado global se determina mediante las siguientes reglas:
+
+- Si al menos una comprobación tiene estado `FAIL`, el resultado global es `NON_COMPLIANT`.
+- Si no hay comprobaciones `FAIL`, pero al menos una tiene estado `INDETERMINATE`, el resultado global es `INDETERMINATE`.
+- Si todas las comprobaciones aplicables tienen estado `PASS` y las restantes tienen estado `NOT_APPLICABLE`, el resultado global es `COMPLIANT`.
+
+El informe conserva todas las comprobaciones realizadas, incluso cuando alguna de ellas detecta un incumplimiento.
+
+#### MEDIA_NORMALIZATION_RESULT
+
+Integra el resultado de ejecución técnica y el informe de validación, cuando corresponde.
+
+Contiene:
+- `execution`: resultado de la ejecución técnica.
+- `validation_report`: informe de conformidad, cuando la ejecución se completó.
+
+Se establecen las siguientes invariantes:
+
+- Una ejecución `COMPLETED` debe contar con un informe de validación.
+- Una ejecución `FAILED` no puede contar con un informe de validación.
+
+El resultado global de conformidad se obtiene del informe, no del estado de ejecución técnica.
+
+Únicamente un resultado con ejecución completada y estado global `COMPLIANT` puede habilitar el registro de un nuevo `MEDIA_ASSET` normalizado.
+
+Un resultado `NON_COMPLIANT` o `INDETERMINATE` no habilita ese registro.
+
+#### Criterios de validación
+
+La aplicación verifica los metadatos de origen y salida mediante los siguientes criterios:
+
+| Criterio | Comprobación |
+|---|---|
+| Contenedor | El contenedor de salida corresponde al definido por el perfil. |
+| Códec de video | El códec de salida cumple el requisito del perfil. |
+| Formato de píxel | El formato de píxel de salida cumple el requisito del perfil. |
+| Profundidad de bits | La profundidad de bits de salida cumple el requisito del perfil. |
+| Dimensiones | Las dimensiones efectivas de salida, considerando la orientación, respetan los límites del perfil. |
+| Frecuencia de cuadros | La frecuencia de cuadros de salida cumple los límites establecidos por el perfil. |
+| Orientación | La orientación del contenido está aplicada y no quedan metadatos de rotación residual en la salida. |
+| Conservación DAR | La relación de aspecto de presentación del contenido se conserva entre origen y salida. |
+| No ampliación artificial | El proceso no incrementa artificialmente las dimensiones respecto de la geometría de origen. |
+| Presencia de audio | Se preserva la presencia o ausencia de una pista de audio. |
+| Códec de audio | Cuando el perfil lo exige y el origen contiene audio, el códec de salida cumple el requisito. |
+| Frecuencia de muestreo | Cuando el perfil lo exige y el origen contiene audio, la frecuencia de muestreo de salida cumple el requisito. |
+
+Las comprobaciones deben distinguir entre incumplimientos, información insuficiente y criterios no aplicables.
+
+#### Reglas de geometría y relación de aspecto
+
+La relación de aspecto de presentación (DAR) se calcula a partir de las dimensiones del video y de su relación de aspecto de píxel (SAR):
+
+DAR = (width / height) × SAR
+
+Los cálculos deben conservar la precisión racional mediante `Fraction`, sin conversiones intermedias a punto flotante.
+
+No debe inferirse un SAR de `1/1` cuando la información no está disponible.
+
+La geometría utilizada para calcular el DAR debe considerar la orientación efectiva del contenido. Para rotaciones de 90° o 270°, deben intercambiarse las dimensiones y ajustarse el SAR de acuerdo con la orientación presentada.
+
+Si no se dispone del SAR necesario para alguno de los archivos, la conservación del DAR debe evaluarse como `INDETERMINATE`.
+
+Si ambos DAR pueden calcularse y son diferentes, el criterio resulta `FAIL`. Si son iguales, resulta `PASS`, aunque hayan cambiado las dimensiones y el SAR.
+
+#### Registro del archivo normalizado
+
+El resultado de una normalización conforme podrá registrarse como un nuevo `MEDIA_ASSET`.
+
+Al hacerlo:
+- Se conserva el archivo original sin modificaciones.
+- El nuevo activo tiene identidad propia.
+- Se registra su procedencia mediante `derived_from`.
+- Se registra la versión del perfil de normalización aplicado.
+- Se conservan los metadatos técnicos reales del archivo resultante.
+
+La normalización no modifica ni reemplaza el activo original.
+
+Un fallo de ejecución o un resultado no conforme no invalida ni elimina una ingesta original exitosa.
+
+Los contratos de normalización y validación no implican todavía la integración con herramientas concretas de procesamiento audiovisual ni la persistencia de los informes de conformidad.
 
 ## 5. Modelo temporal
 
@@ -254,15 +419,17 @@ No se define todavía una entidad específica para estas marcas.
 
 La primera versión contempla:
 
-- Una participación individual por espectador.
+- Una participación individual por espectador, sin requerir inicialmente una identidad personal verificada.
 - Identificación de la función mediante QR por mesa.
+- Una participación vigente como máximo para cada combinación de referencia anónima del navegador, función y mesa.
+- Posibilidad de reemplazar una participación vigente. El reemplazo conserva la anterior como registro histórico, la invalida para nuevas operaciones y establece la nueva participación como vigente.
 - Carga de un video previamente grabado por el espectador.
-- La captura y grabación desde el navegador permanecen dentro del alcance previsto, pero todavía no están implementadas.
+- Captura y grabación desde el navegador, previstas dentro del alcance, pero todavía no implementadas.
 - Asociación del material del espectador con medios del espectáculo.
 - Sincronización y composición audiovisual.
 - Producción de un recuerdo individual.
 - Entrega mediante enlace compartible.
-- Publicación individual no listada en YouTube, sujeta a autorización.
+- Publicación individual no listada en YouTube, sujeta a las autorizaciones correspondientes.
 
 La participación múltiple y los usos promocionales colectivos quedan fuera del alcance inicial.
 
@@ -281,13 +448,19 @@ La participación múltiple y los usos promocionales colectivos quedan fuera del
 
 El modelo conceptual se complementa con:
 
-- `docs/logical-model.md`: atributos, tipos, identificadores, relaciones y restricciones.
-- `contracts/json-schema/`: contratos de datos por entidad.
-- `scripts/validate-json-schemas.py`: validación estructural de los contratos y sus instancias de ejemplo.
+- `docs/logical-model.md`: atributos, tipos, identificadores, relaciones y restricciones del modelo lógico.
+- `contracts/json-schema/`: contratos JSON Schema para las estructuras de datos formalizadas mediante estos esquemas.
+- `scripts/validate-json-schemas.py`: validación estructural de los esquemas y sus instancias de ejemplo.
 
 Las restricciones que involucran varias entidades, como integridad referencial, cardinalidades y pertenencia de segmentos a una versión del guion, deberán validarse en la capa de dominio.
 
+La existencia de una definición conceptual o de un contrato de aplicación no implica necesariamente que exista un JSON Schema correspondiente.
+
 ## 9. Estado de implementación
+
+La implementación actual comprende dos áreas funcionales: ingesta de medios aportados por espectadores y contratos de normalización audiovisual con validación de conformidad.
+
+### 9.1 Ingesta de medios
 
 La primera funcionalidad vertical implementada corresponde a la ingesta de videos aportados por espectadores.
 
@@ -308,4 +481,25 @@ Ante fallos, el servicio intenta compensar las operaciones realizadas en orden i
 
 La coordinación no implica atomicidad transaccional entre los recursos involucrados.
 
+### 9.2 Normalización audiovisual
+
+Se encuentran implementados los contratos de dominio y aplicación para:
+
+- Definición de perfiles de normalización.
+- Representación del resultado técnico de normalización.
+- Representación del estado de ejecución.
+- Comprobaciones individuales de conformidad.
+- Informes de validación respecto de un perfil.
+- Integración del resultado de ejecución y del informe de validación.
+
+El servicio de aplicación realiza las comprobaciones de conformidad sobre los metadatos de origen y salida, incluyendo geometría orientada, conservación de DAR y requisitos de audio.
+
+La validación distingue entre resultados conformes, no conformes e indeterminados.
+
+La implementación establece la separación entre ejecución técnica y validación de conformidad. Todavía no incluye la integración con FFmpeg y FFprobe ni la persistencia de los resultados de normalización.
+
+### 9.3 Infraestructura pendiente
+
 La interfaz web y la infraestructura concreta de almacenamiento todavía no forman parte de esta implementación.
+
+Tampoco están implementadas la captura desde el navegador, la sincronización audiovisual ni la composición de producciones.

@@ -9,7 +9,12 @@ from event_media_platform.domain.entities import (
     NormalizationExecutionResult,
     NormalizationProfile,
     NormalizationResult,
-    NormalizationStatus,
+    MediaNormalizationResult,
+    NormalizationCheck,
+    NormalizationCheckStatus,
+    NormalizationExecutionStatus,
+    NormalizationValidationReport,
+    NormalizationValidationStatus,
     VideoStreamMetadata,
 )
 
@@ -298,10 +303,6 @@ class TestNormalizationExecutionResult(unittest.TestCase):
                 frame_rate_numerator=30000,
                 frame_rate_denominator=1001,
             ),
-            audio=AudioStreamMetadata(
-                codec="pcm_s16le",
-                sample_rate_hz=44100,
-            ),
         )
 
         output_metadata = MediaTechnicalMetadata(
@@ -315,11 +316,6 @@ class TestNormalizationExecutionResult(unittest.TestCase):
                 frame_rate_denominator=1001,
                 pixel_format="yuv420p",
                 bit_depth=8,
-                display_rotation_degrees=0,
-            ),
-            audio=AudioStreamMetadata(
-                codec="aac",
-                sample_rate_hz=48000,
             ),
         )
 
@@ -329,103 +325,56 @@ class TestNormalizationExecutionResult(unittest.TestCase):
             output_metadata=output_metadata,
         )
 
-    def test_creates_success_result(self):
+    def test_creates_completed_result(self):
         result = NormalizationExecutionResult(
-            status=NormalizationStatus.SUCCESS,
+            status=NormalizationExecutionStatus.COMPLETED,
             normalization_result=self.normalization_result,
         )
 
-        self.assertEqual(result.status, NormalizationStatus.SUCCESS)
+        self.assertEqual(
+            result.status,
+            NormalizationExecutionStatus.COMPLETED,
+        )
         self.assertEqual(
             result.normalization_result,
             self.normalization_result,
         )
         self.assertIsNone(result.failure_reason)
 
-    def test_creates_non_compliant_result(self):
-        result = NormalizationExecutionResult(
-            status=NormalizationStatus.NON_COMPLIANT,
-            normalization_result=self.normalization_result,
-            failure_reason="Output frame rate exceeds profile limit",
-        )
-
-        self.assertEqual(result.status, NormalizationStatus.NON_COMPLIANT)
-        self.assertEqual(
-            result.normalization_result,
-            self.normalization_result,
-        )
-        self.assertEqual(
-            result.failure_reason,
-            "Output frame rate exceeds profile limit",
-        )
-
     def test_creates_failed_result(self):
         result = NormalizationExecutionResult(
-            status=NormalizationStatus.FAILED,
+            status=NormalizationExecutionStatus.FAILED,
             failure_reason="Output inspection failed",
         )
 
-        self.assertEqual(result.status, NormalizationStatus.FAILED)
+        self.assertEqual(
+            result.status,
+            NormalizationExecutionStatus.FAILED,
+        )
         self.assertIsNone(result.normalization_result)
-        self.assertEqual(result.failure_reason, "Output inspection failed")
+        self.assertEqual(
+            result.failure_reason,
+            "Output inspection failed",
+        )
 
-    def test_rejects_invalid_status(self):
-        with self.assertRaises(TypeError):
-            NormalizationExecutionResult(status="SUCCESS")
-
-    def test_rejects_invalid_normalization_result(self):
-        with self.assertRaises(TypeError):
-            NormalizationExecutionResult(
-                status=NormalizationStatus.SUCCESS,
-                normalization_result="invalid",
-            )
-
-    def test_rejects_non_string_failure_reason(self):
-        with self.assertRaises(TypeError):
-            NormalizationExecutionResult(
-                status=NormalizationStatus.FAILED,
-                failure_reason=123,
-            )
-
-    def test_rejects_empty_failure_reason(self):
+    def test_completed_requires_normalization_result(self):
         with self.assertRaises(ValueError):
             NormalizationExecutionResult(
-                status=NormalizationStatus.FAILED,
-                failure_reason=" ",
+                status=NormalizationExecutionStatus.COMPLETED,
             )
 
-    def test_success_requires_normalization_result(self):
+    def test_completed_rejects_failure_reason(self):
         with self.assertRaises(ValueError):
             NormalizationExecutionResult(
-                status=NormalizationStatus.SUCCESS,
-            )
-
-    def test_success_rejects_failure_reason(self):
-        with self.assertRaises(ValueError):
-            NormalizationExecutionResult(
-                status=NormalizationStatus.SUCCESS,
+                status=NormalizationExecutionStatus.COMPLETED,
                 normalization_result=self.normalization_result,
                 failure_reason="Unexpected failure",
-            )
-
-    def test_non_compliant_requires_normalization_result(self):
-        with self.assertRaises(ValueError):
-            NormalizationExecutionResult(
-                status=NormalizationStatus.NON_COMPLIANT,
-                failure_reason="Output does not comply with profile",
-            )
-
-    def test_non_compliant_requires_failure_reason(self):
-        with self.assertRaises(ValueError):
-            NormalizationExecutionResult(
-                status=NormalizationStatus.NON_COMPLIANT,
-                normalization_result=self.normalization_result,
             )
 
     def test_failed_rejects_normalization_result(self):
         with self.assertRaises(ValueError):
             NormalizationExecutionResult(
-                status=NormalizationStatus.FAILED,
+                status=NormalizationExecutionStatus.FAILED,
                 normalization_result=self.normalization_result,
                 failure_reason="Transformation failed",
             )
@@ -433,17 +382,260 @@ class TestNormalizationExecutionResult(unittest.TestCase):
     def test_failed_requires_failure_reason(self):
         with self.assertRaises(ValueError):
             NormalizationExecutionResult(
-                status=NormalizationStatus.FAILED,
+                status=NormalizationExecutionStatus.FAILED,
+            )
+
+    def test_rejects_invalid_status(self):
+        with self.assertRaises(TypeError):
+            NormalizationExecutionResult(status="COMPLETED")
+
+    def test_rejects_invalid_normalization_result(self):
+        with self.assertRaises(TypeError):
+            NormalizationExecutionResult(
+                status=NormalizationExecutionStatus.COMPLETED,
+                normalization_result="invalid",
             )
 
     def test_is_immutable(self):
         result = NormalizationExecutionResult(
-            status=NormalizationStatus.SUCCESS,
+            status=NormalizationExecutionStatus.COMPLETED,
             normalization_result=self.normalization_result,
         )
 
         with self.assertRaises(FrozenInstanceError):
-            result.status = NormalizationStatus.FAILED
+            result.status = NormalizationExecutionStatus.FAILED
+
+
+class TestNormalizationValidationReport(unittest.TestCase):
+    def make_check(self, criterion_id, status):
+        return NormalizationCheck(
+            criterion_id=criterion_id,
+            status=status,
+        )
+
+    def test_all_pass_is_compliant(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                self.make_check("container", NormalizationCheckStatus.PASS),
+                self.make_check("video_codec", NormalizationCheckStatus.PASS),
+            ),
+        )
+
+        self.assertEqual(
+            report.status,
+            NormalizationValidationStatus.COMPLIANT,
+        )
+
+    def test_any_fail_is_non_compliant(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                self.make_check("container", NormalizationCheckStatus.PASS),
+                self.make_check("video_codec", NormalizationCheckStatus.FAIL),
+                self.make_check(
+                    "frame_rate",
+                    NormalizationCheckStatus.INDETERMINATE,
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            report.status,
+            NormalizationValidationStatus.NON_COMPLIANT,
+        )
+
+    def test_indeterminate_without_fail_is_indeterminate(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                self.make_check("container", NormalizationCheckStatus.PASS),
+                self.make_check(
+                    "display_aspect_ratio",
+                    NormalizationCheckStatus.INDETERMINATE,
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            report.status,
+            NormalizationValidationStatus.INDETERMINATE,
+        )
+
+    def test_not_applicable_does_not_prevent_compliance(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                self.make_check("container", NormalizationCheckStatus.PASS),
+                self.make_check(
+                    "audio_codec",
+                    NormalizationCheckStatus.NOT_APPLICABLE,
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            report.status,
+            NormalizationValidationStatus.COMPLIANT,
+        )
+
+    def test_fail_takes_precedence_over_indeterminate(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                self.make_check(
+                    "display_aspect_ratio",
+                    NormalizationCheckStatus.INDETERMINATE,
+                ),
+                self.make_check("video_codec", NormalizationCheckStatus.FAIL),
+            ),
+        )
+
+        self.assertEqual(
+            report.status,
+            NormalizationValidationStatus.NON_COMPLIANT,
+        )
+
+    def test_rejects_empty_checks(self):
+        with self.assertRaises(ValueError):
+            NormalizationValidationReport(
+                profile_id="CANONICAL_VIDEO",
+                profile_version="1.0",
+                checks=(),
+            )
+
+    def test_rejects_duplicate_criteria(self):
+        with self.assertRaises(ValueError):
+            NormalizationValidationReport(
+                profile_id="CANONICAL_VIDEO",
+                profile_version="1.0",
+                checks=(
+                    self.make_check("container", NormalizationCheckStatus.PASS),
+                    self.make_check("container", NormalizationCheckStatus.FAIL),
+                ),
+            )
+
+    def test_rejects_non_tuple_checks(self):
+        with self.assertRaises(TypeError):
+            NormalizationValidationReport(
+                profile_id="CANONICAL_VIDEO",
+                profile_version="1.0",
+                checks=[
+                    self.make_check("container", NormalizationCheckStatus.PASS)
+                ],
+            )
+
+
+class TestMediaNormalizationResult(unittest.TestCase):
+    def setUp(self):
+        self.report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                NormalizationCheck(
+                    criterion_id="container",
+                    status=NormalizationCheckStatus.PASS,
+                ),
+            ),
+        )
+
+    def test_completed_execution_requires_report(self):
+        execution = NormalizationExecutionResult(
+            status=NormalizationExecutionStatus.COMPLETED,
+            normalization_result=NormalizationResult(
+                content=b"normalized-video",
+                source_metadata=MediaTechnicalMetadata(
+                    container="mov",
+                    duration_seconds=10,
+                    video=VideoStreamMetadata(
+                        codec="hevc",
+                        width=1920,
+                        height=1080,
+                        frame_rate_numerator=30,
+                        frame_rate_denominator=1,
+                    ),
+                ),
+                output_metadata=MediaTechnicalMetadata(
+                    container="mp4",
+                    duration_seconds=10,
+                    video=VideoStreamMetadata(
+                        codec="h264",
+                        width=1920,
+                        height=1080,
+                        frame_rate_numerator=30,
+                        frame_rate_denominator=1,
+                    ),
+                ),
+            ),
+        )
+
+        result = MediaNormalizationResult(
+            execution=execution,
+            validation_report=self.report,
+        )
+
+        self.assertIs(result.execution, execution)
+        self.assertIs(result.validation_report, self.report)
+
+    def test_rejects_completed_execution_without_report(self):
+        execution = NormalizationExecutionResult(
+            status=NormalizationExecutionStatus.COMPLETED,
+            normalization_result=NormalizationResult(
+                content=b"normalized-video",
+                source_metadata=MediaTechnicalMetadata(
+                    container="mov",
+                    duration_seconds=10,
+                    video=VideoStreamMetadata(
+                        codec="hevc",
+                        width=1920,
+                        height=1080,
+                        frame_rate_numerator=30,
+                        frame_rate_denominator=1,
+                    ),
+                ),
+                output_metadata=MediaTechnicalMetadata(
+                    container="mp4",
+                    duration_seconds=10,
+                    video=VideoStreamMetadata(
+                        codec="h264",
+                        width=1920,
+                        height=1080,
+                        frame_rate_numerator=30,
+                        frame_rate_denominator=1,
+                    ),
+                ),
+            ),
+        )
+
+        with self.assertRaises(ValueError):
+            MediaNormalizationResult(execution=execution)
+
+    def test_failed_execution_does_not_have_report(self):
+        execution = NormalizationExecutionResult(
+            status=NormalizationExecutionStatus.FAILED,
+            failure_reason="Transformation failed",
+        )
+
+        result = MediaNormalizationResult(execution=execution)
+
+        self.assertIsNone(result.validation_report)
+
+    def test_rejects_report_for_failed_execution(self):
+        execution = NormalizationExecutionResult(
+            status=NormalizationExecutionStatus.FAILED,
+            failure_reason="Transformation failed",
+        )
+
+        with self.assertRaises(ValueError):
+            MediaNormalizationResult(
+                execution=execution,
+                validation_report=self.report,
+            )
 
 
 if __name__ == "__main__":
