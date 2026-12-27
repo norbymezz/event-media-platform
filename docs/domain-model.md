@@ -543,7 +543,12 @@ La implementación incluye la integración técnica con FFmpeg y FFprobe mediant
 
 ### 9.3 Infraestructura y persistencia
 
-Se encuentra implementada una primera infraestructura SQLite para funciones, asociaciones entre funciones y QR (mesas), y participaciones.
+Se encuentra implementada una primera infraestructura SQLite para:
+
+- Funciones.
+- Asociaciones entre funciones y QR (mesas).
+- Participaciones.
+- Autorizaciones e historial de decisiones.
 
 La provisión de funciones y sus QR (mesas) es transaccional e idempotente. La configuración se identifica mediante el guion, el horario programado y el conjunto de referencias QR. Los horarios se normalizan a UTC y las provisiones repetidas conservan el estado de habilitación de los QR existentes.
 
@@ -551,12 +556,15 @@ Cada QR se habilita o deshabilita independientemente para cada función. Un QR d
 
 La persistencia de participaciones garantiza la exclusividad de una participación vigente por origen, permite su creación condicional y realiza reemplazos atómicos conservando el historial.
 
-La persistencia concreta de otras entidades todavía no está implementada.
+La persistencia de autorizaciones conserva cada decisión asociada a su participación y finalidad. La secuencia de decisiones se asigna de forma creciente e independiente por finalidad, y permite determinar el permiso vigente sin eliminar el historial.
 
-También están pendientes:
-- El punto de entrada ejecutable para iniciar el servidor y la interfaz web.
-- La generación de códigos QR para las mesas configuradas.
-- La validación funcional de la interfaz desde dispositivos móviles.
-- La verificación de concurrencia mediante pruebas concurrentes específicas.
+El punto de entrada ejecutable y la interfaz web Flask están implementados. Se realizaron pruebas funcionales desde dispositivos móviles, incluyendo el registro y la recuperación de autorizaciones desde SQLite.
+
+Las pruebas automatizadas incluyen verificaciones de concurrencia para el registro de decisiones de autorización.
+
+Continúan pendientes:
+- La generación y administración de códigos QR físicos.
+- La revisión de la experiencia de usuario del conflicto y reemplazo de participaciones.
 - La captura desde el navegador.
 - La sincronización audiovisual y la composición de producciones.
+- La persistencia de activos audiovisuales y de resultados de normalización.

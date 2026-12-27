@@ -462,7 +462,6 @@ No se definen todavía:
 - Catálogos definitivos de tipos y finalidades.
 - Gestión de identidad de las personas participantes.
 - Detalles de sincronización audiovisual.
-- Historial de modificaciones de autorizaciones.
 - Persistencia de perfiles de normalización e informes de conformidad.
 - Registro de activos derivados a partir de resultados de normalización conformes.
 

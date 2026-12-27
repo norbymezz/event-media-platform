@@ -14,13 +14,13 @@ Plataforma modular para capturar, sincronizar, componer y distribuir contenido a
 ## Estructura
 
 - `contracts/`: contratos de datos e interfaces.
-- `docs/`: documentación del dominio y decisiones de diseño.
+- `docs/`: documentación del dominio, decisiones y verificaciones.
 - `src/`: implementación de la plataforma.
 - `tests/`: pruebas automatizadas.
 
 ## Estado de implementación
 
-El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre actualmente funciones, mesas y participaciones. También existe una aplicación web Flask y un punto de entrada ejecutable para iniciar el flujo de participación desde dispositivos conectados a la red.
+El modelo conceptual y lógico, los contratos y varios servicios de aplicación están implementados. La infraestructura SQLite cubre funciones, mesas, participaciones y autorizaciones. También existe una aplicación web Flask y un punto de entrada ejecutable para iniciar el flujo de participación desde dispositivos conectados a la red.
 
 ### Funcionalidades de dominio y aplicación
 
@@ -28,8 +28,7 @@ El modelo conceptual y lógico, los contratos y varios servicios de aplicación 
 - Identificación del origen de una participación mediante la combinación de referencia de navegador, función y mesa.
 - Detección de participaciones vigentes para un mismo origen.
 - Detección explícita de conflictos cuando ya existe una participación vigente.
-- Reemplazo de participaciones, conservando el registro histórico de la anterior.
-- Definición contractual de operaciones atómicas para creación condicional y reemplazo de participaciones.
+- Reemplazo atómico de participaciones, conservando el registro histórico de la anterior.
 - Registro y consulta de autorizaciones independientes por finalidad.
 - Aplicación de la última decisión registrada para cada finalidad.
 - Bloqueo de nuevas autorizaciones y operaciones de ingesta para participaciones sustituidas.
@@ -50,7 +49,7 @@ Se contemplan dos finalidades independientes:
 
 La autorización para una finalidad no implica autorización para la otra. Una denegación posterior prevalece sobre una concesión anterior para la misma finalidad.
 
-La interfaz web permite registrar ambas decisiones de forma explícita mediante acciones independientes de autorización y denegación. La ausencia de una decisión se distingue de una denegación expresa. Cada nueva decisión queda registrada y la última prevalece para su finalidad.
+La interfaz web permite registrar ambas decisiones mediante acciones independientes de autorización y denegación. La ausencia de una decisión se distingue de una denegación expresa. Cada decisión queda registrada en el historial y la última prevalece para su finalidad.
 
 Las decisiones se vinculan exclusivamente con la participación correspondiente. Al reemplazar una participación, las autorizaciones anteriores permanecen en su historial y no se transfieren a la nueva.
 
@@ -58,7 +57,12 @@ La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una parti
 
 ### Persistencia SQLite
 
-Se encuentra implementada una primera infraestructura SQLite para funciones, mesas y participaciones.
+La infraestructura SQLite implementa persistencia para:
+
+- Funciones.
+- Mesas y su habilitación por función.
+- Participaciones y sus reemplazos.
+- Autorizaciones e historial de decisiones.
 
 Incluye:
 
@@ -69,9 +73,13 @@ Incluye:
 - Exclusividad de una participación vigente por origen.
 - Creación condicional de participaciones.
 - Reemplazo atómico, conservando el historial.
+- Registro de decisiones de autorización con secuencia creciente por participación y finalidad.
+- Persistencia transaccional de las decisiones y su secuencia.
 - Configuración uniforme de conexiones y timeout.
 
-La persistencia concreta de otras entidades todavía no está implementada. La verificación mediante pruebas de concurrencia real sigue pendiente.
+Las pruebas automatizadas incluyen una prueba concurrente de escritura de autorizaciones con ocho workers y ocho decisiones por worker.
+
+La persistencia de activos audiovisuales y de resultados de normalización todavía requiere completar su integración.
 
 ### Interfaz web y punto de entrada
 
@@ -85,9 +93,9 @@ La aplicación Flask permite:
 - Impedir que un navegador reemplace la participación de otro.
 - Validar las solicitudes POST mediante token CSRF.
 - Mantener una referencia de navegador mediante una cookie de sesión.
-- Registro explícito de autorización o denegación para cada finalidad.
-- Visualización independiente del estado de entrega individual y publicación.
-- Restricción del registro de autorizaciones al navegador propietario de una participación vigente.
+- Registrar explícitamente autorización o denegación para cada finalidad.
+- Visualizar independientemente el estado de entrega individual y publicación.
+- Restringir el registro de autorizaciones al navegador propietario de una participación vigente.
 
 La fábrica `create_app` recibe los repositorios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
 
@@ -114,16 +122,25 @@ Variables de entorno principales:
 
 La clave secreta y el identificador de función deben mantenerse estables entre reinicios de una misma función. La base SQLite local se almacena en `instance/`, directorio excluido del control de versiones.
 
-La aplicación se ejecutó y probó en una red local desde dos teléfonos y dos mesas diferentes. Se verificaron:
+### Verificación funcional en dispositivos móviles
+
+Se realizaron pruebas funcionales desde dos teléfonos y dos mesas diferentes, conectados a la misma red local.
+
+Se verificaron:
 
 - El acceso a las páginas de ambas mesas.
-- El registro de participaciones.
-- La persistencia de las participaciones entre recargas.
+- El registro y la persistencia de participaciones.
 - La detección de participaciones vigentes.
-- El reemplazo explícito de una participación anterior.
-- La independencia entre las participaciones de ambos dispositivos y mesas.
+- El aislamiento entre dispositivos y mesas.
+- El registro de autorizaciones desde un teléfono.
+- La independencia entre `INDIVIDUAL_DELIVERY` y `PUBLICATION`.
+- La secuencia de concesión, denegación y nueva concesión para una misma finalidad.
+- La persistencia de las decisiones en SQLite.
+- La recuperación de los estados vigentes después de recargar la página.
 
-Estas pruebas funcionales no sustituyen las pruebas de concurrencia real ni verifican todavía el uso de códigos QR físicos.
+El detalle de la prueba de autorizaciones se encuentra en `docs/verification/mobile-authorization-flow.md`.
+
+La prueba no incluyó el uso de códigos QR físicos. Tampoco constituye una validación definitiva de la experiencia de reemplazo de participaciones ni una evaluación jurídica del mecanismo de consentimiento.
 
 ### Códigos QR
 
@@ -144,9 +161,9 @@ python -m pip install -r requirements.txt
 python -m pip install -r requirements-dev.txt
 ```
 
-## Verificación
+## Verificación automatizada
 
-Última ejecución de la suite automatizada: **222 tests aprobados**.
+Última ejecución registrada de la suite automatizada: **248 pruebas aprobadas**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
@@ -155,22 +172,11 @@ $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
 ```
 
-## Demostración funcional realizada
+## Próximas tareas
 
-La demostración comprobó:
+1. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
+2. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
+3. Implementar la generación y validación de códigos QR físicos.
+4. Continuar con la integración de ingesta audiovisual y las etapas posteriores de producción y entrega individual.
 
-- Una instancia del servidor con una función activa.
-- Dos mesas independientes.
-- Dos dispositivos móviles reales.
-- Acceso desde la red local.
-- Registro de una participación por navegador y mesa.
-- Persistencia de la participación al recargar la página.
-- Detección de una participación vigente al intentar iniciar otra.
-- Reemplazo explícito de la participación anterior.
-- Independencia entre las participaciones de los dos dispositivos.
-
-El QR permanente por mesa forma parte del criterio de diseño, pero todavía no se generó ni se probó físicamente.
-
-## Próxima etapa
-
-Integrar el flujo de autorizaciones con la interfaz web y el consentimiento del espectador, manteniendo separadas las finalidades `INDIVIDUAL_DELIVERY` y `PUBLICATION`. Después, avanzar con la entrega individual, las reglas de publicación y la generación y validación de los códigos QR. Las pruebas de concurrencia real deberán incorporarse como parte de la validación de la persistencia.
+El reinicio del entorno de demostración todavía no está implementado. Su alcance previsto es eliminar los datos de participaciones y autorizaciones de prueba, conservando la función y las mesas configuradas.
