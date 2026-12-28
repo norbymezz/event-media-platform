@@ -20,7 +20,7 @@ class LocalFileMediaStorage:
 
     Los archivos se escriben primero en un temporal ubicado en el mismo
     directorio de destino. Una vez completada la escritura, se publican
-    mediante un enlace atómico que no reemplaza archivos existentes.
+    mediante una operación atómica que no reemplaza archivos existentes.
 
     El método store_stream permite transferir contenido por bloques,
     limitando el uso de memoria independientemente del tamaño del archivo.
@@ -115,19 +115,24 @@ class LocalFileMediaStorage:
                 temporary_file.flush()
                 os.fsync(temporary_file.fileno())
 
-            # El enlace crea el destino sin reemplazar uno ya existente.
-            # Al estar en el mismo directorio, la publicación es atómica.
-            os.link(temporary_path, destination)
-
-            try:
-                temporary_path.unlink()
-            except OSError:
-                # El destino ya está publicado. Se conserva la referencia
-                # para que el bloque finally intente limpiar el temporal
-                # una segunda vez sin invalidar la publicación.
-                pass
-            else:
+            if os.name == "nt":
+                # En Windows, rename publica atomicamente y no reemplaza
+                # un destino existente. El temporal desaparece al moverlo.
+                os.rename(temporary_path, destination)
                 temporary_path = None
+            else:
+                # En otras plataformas, link publica sin sobrescribir.
+                os.link(temporary_path, destination)
+
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink()
+                except OSError:
+                    # El destino ya esta publicado. El bloque finally
+                    # volvera a intentar limpiar el temporal.
+                    pass
+                else:
+                    temporary_path = None
 
             return StorageReceipt(
                 size_bytes=total_bytes,

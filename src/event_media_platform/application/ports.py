@@ -178,6 +178,13 @@ class ParticipationMediaRepository(Protocol):
         """Remove an association; succeed if it does not exist."""
         ...
 
+    def list_media_asset_ids(
+        self,
+        participation_id: UUID,
+    ) -> list[UUID]:
+        """Return the media assets associated with a participation."""
+        ...
+
 
 class MediaContentValidator(Protocol):
     """Puerto para validar contenido audiovisual sin exigir carga en memoria."""

@@ -15,6 +15,9 @@ from event_media_platform.application.authorization_service import (
 from event_media_platform.application.media_ingestion_service import (
     MediaIngestionService,
 )
+from event_media_platform.application.media_delivery_service import (
+    MediaDeliveryService,
+)
 from event_media_platform.infrastructure.media.ffprobe_media_content_validator import (
     FFprobeMediaContentValidator,
 )
@@ -174,15 +177,27 @@ def create_app_from_environment(
         authorizations,
     )
 
+    media_assets = SQLiteMediaAssetRepository(database)
+    participation_media = SQLiteParticipationMediaRepository(database)
+    media_storage = LocalFileMediaStorage(storage_path)
+
     media_ingestion_service = MediaIngestionService(
         participations=participations,
         authorizations=authorization_service,
         validator=FFprobeMediaContentValidator(
             ffprobe_executable=ffprobe_executable,
         ),
-        storage=LocalFileMediaStorage(storage_path),
-        media_assets=SQLiteMediaAssetRepository(database),
-        participation_media=SQLiteParticipationMediaRepository(database),
+        storage=media_storage,
+        media_assets=media_assets,
+        participation_media=participation_media,
+    )
+
+    media_delivery_service = MediaDeliveryService(
+        participations=participations,
+        authorizations=authorization_service,
+        media_assets=media_assets,
+        participation_media=participation_media,
+        storage=media_storage,
     )
 
     app = create_app(
@@ -196,6 +211,7 @@ def create_app_from_environment(
             "EVENT_MEDIA_SECURE_COOKIE",
         ),
         media_ingestion_service=media_ingestion_service,
+        media_delivery_service=media_delivery_service,
     )
 
     app.config["EVENT_MEDIA_ACTIVE_FUNCTION_ID"] = function_id

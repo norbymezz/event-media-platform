@@ -3,6 +3,7 @@
 import hmac
 import logging
 import secrets
+from io import BytesIO
 from uuid import UUID
 
 from flask import (
@@ -13,6 +14,7 @@ from flask import (
     render_template,
     request,
     session,
+    send_file,
     url_for,
 )
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -22,6 +24,9 @@ from event_media_platform.application.authorization_service import (
 )
 from event_media_platform.application.media_ingestion_service import (
     MediaIngestionError,
+)
+from event_media_platform.application.media_delivery_service import (
+    MediaDeliveryNotFound,
 )
 from event_media_platform.application.participation_service import (
     ParticipationConflict,
@@ -75,12 +80,14 @@ def create_app(
     secret_key: str,
     secure_cookie: bool = False,
     media_ingestion_service=None,
+    media_delivery_service=None,
 ) -> Flask:
     """Create the web application with explicitly supplied dependencies.
 
     The media ingestion service is optional to preserve compatibility with
     deployments and tests that only provide participation and authorization.
     Upload requests receive HTTP 503 until that service is configured.
+    Individual downloads receive HTTP 503 until the delivery service is configured.
     """
 
     if not isinstance(active_function_id, UUID):
@@ -301,6 +308,54 @@ def create_app(
                 "show_table",
                 table_reference=participation.table_reference,
             )
+        )
+
+    @app.get("/participaciones/<participation_id>/media/<media_asset_id>")
+    def download_participation_media(
+        participation_id: str,
+        media_asset_id: str,
+    ):
+        """Deliver an individual original after checking session ownership."""
+        if media_delivery_service is None:
+            abort(503)
+
+        try:
+            parsed_participation_id = UUID(participation_id)
+            parsed_media_asset_id = UUID(media_asset_id)
+        except ValueError:
+            abort(404)
+
+        participation = participations.get(parsed_participation_id)
+
+        if (
+            participation is None
+            or participation.browser_reference != session.get("browser_reference")
+            or participation.function_id != active_function_id
+        ):
+            abort(404)
+
+        if not participation.is_current:
+            abort(409)
+
+        try:
+            content = media_delivery_service.retrieve(
+                parsed_participation_id,
+                parsed_media_asset_id,
+            )
+        except MediaDeliveryNotFound:
+            abort(404)
+        except PermissionError:
+            abort(403)
+        except Exception:
+            app.logger.exception("Individual media delivery failed")
+            abort(500)
+
+        return send_file(
+            BytesIO(content),
+            mimetype="application/octet-stream",
+            as_attachment=True,
+            download_name=str(parsed_media_asset_id),
+            max_age=0,
         )
 
     @app.post("/participaciones/<participation_id>/media")

@@ -1,4 +1,5 @@
 import hashlib
+import os
 import tempfile
 import unittest
 from io import BytesIO
@@ -47,9 +48,18 @@ class LocalFileMediaStorageTests(unittest.TestCase):
         self.assertEqual(receipt.sha256, hashlib.sha256(content).hexdigest())
         self.assertEqual(self.storage.retrieve(media_id), content)
 
-    def test_retries_temporary_file_cleanup_after_transient_failure(self) -> None:
+    def test_temporary_file_cleanup_after_publication(self) -> None:
         media_id = uuid4()
         content = b"video-content"
+
+        if os.name == "nt":
+            receipt = self.storage.store_stream(media_id, BytesIO(content))
+            self.assertEqual(receipt.size_bytes, len(content))
+            self.assertEqual(receipt.sha256, hashlib.sha256(content).hexdigest())
+            self.assertEqual(self.storage.retrieve(media_id), content)
+            self.assertEqual(list(self.root.glob(".*.tmp")), [])
+            return
+
         original_unlink = Path.unlink
         temporary_unlink_attempts = 0
 

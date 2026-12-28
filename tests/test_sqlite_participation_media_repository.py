@@ -272,6 +272,26 @@ class SQLiteParticipationMediaRepositoryTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.repository.dissociate(self.participation_id, "not-a-uuid")
 
+    def test_list_media_asset_ids_returns_empty_list(self) -> None:
+        self.assertEqual(
+            self.repository.list_media_asset_ids(self.participation_id),
+            [],
+        )
+
+    def test_list_media_asset_ids_returns_associations_in_stable_order(self) -> None:
+        assets = [self._make_asset() for _ in range(3)]
+        expected_ids = sorted((asset.id for asset in assets), key=str)
+        for asset in assets:
+            self.repository.associate(self.participation_id, asset.id)
+        self.assertEqual(
+            self.repository.list_media_asset_ids(self.participation_id),
+            expected_ids,
+        )
+
+    def test_list_media_asset_ids_rejects_invalid_identifier_type(self) -> None:
+        with self.assertRaises(TypeError):
+            self.repository.list_media_asset_ids("not-a-uuid")
+
 
 if __name__ == "__main__":
     unittest.main()

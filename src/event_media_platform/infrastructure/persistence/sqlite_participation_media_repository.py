@@ -62,3 +62,25 @@ class SQLiteParticipationMediaRepository(ParticipationMediaRepository):
                 """,
                 (str(participation_id), str(media_asset_id)),
             )
+
+    def list_media_asset_ids(
+        self,
+        participation_id: UUID,
+    ) -> list[UUID]:
+        """Return associated media asset identifiers in stable order."""
+
+        if not isinstance(participation_id, UUID):
+            raise TypeError("participation_id must be UUID")
+
+        with closing(self._database.connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT media_asset_id
+                FROM participation_media_assets
+                WHERE participation_id = ?
+                ORDER BY media_asset_id
+                """,
+                (str(participation_id),),
+            ).fetchall()
+
+        return [UUID(row["media_asset_id"]) for row in rows]
