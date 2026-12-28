@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 <head>
     <meta charset="utf-8">
@@ -8,6 +8,12 @@
 <body>
     <main>
         <h1>{{ table_reference }}</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p role="status" data-category="{{ category }}">{{ message }}</p>
+            {% endfor %}
+        {% endwith %}
 
         {% if current %}
             <p>Este navegador ya tiene una participación vigente en esta mesa.</p>
@@ -21,6 +27,32 @@
             <hr>
             <h2>Autorizaciones de esta participación</h2>
             {% with participation=current %}{% include "authorization_controls.html" %}{% endwith %}
+
+            {% if authorization_status.get("INDIVIDUAL_DELIVERY") is sameas true %}
+                <hr>
+                <h2>Enviar video</h2>
+                {% if media_ingestion_enabled %}
+                    <p>Seleccioná un video de tu teléfono para enviarlo.</p>
+                    <form
+                        method="post"
+                        enctype="multipart/form-data"
+                        action="{{ url_for('upload_participation_media', participation_id=current.id) }}"
+                    >
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <label for="video-file">Video</label>
+                        <input
+                            id="video-file"
+                            type="file"
+                            name="file"
+                            accept="video/*"
+                            required
+                        >
+                        <button type="submit">Enviar video</button>
+                    </form>
+                {% else %}
+                    <p>La recepción de videos todavía no está disponible.</p>
+                {% endif %}
+            {% endif %}
         {% else %}
             <p>Podés iniciar tu participación desde esta mesa.</p>
             <form method="post" action="{{ url_for('create_participation', table_reference=table_reference) }}">

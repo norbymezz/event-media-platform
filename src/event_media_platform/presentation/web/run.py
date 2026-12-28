@@ -1,3 +1,4 @@
+
 """Executable entry point for the spectator participation web application."""
 
 import os
@@ -8,17 +9,35 @@ from uuid import UUID
 
 from flask import Flask
 
-from event_media_platform.infrastructure.persistence.sqlite_database import (
-    SQLiteDatabase,
+from event_media_platform.application.authorization_service import (
+    AuthorizationService,
+)
+from event_media_platform.application.media_ingestion_service import (
+    MediaIngestionService,
+)
+from event_media_platform.infrastructure.media.ffprobe_media_content_validator import (
+    FFprobeMediaContentValidator,
 )
 from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
     SQLiteAuthorizationRepository,
 )
+from event_media_platform.infrastructure.persistence.sqlite_database import (
+    SQLiteDatabase,
+)
 from event_media_platform.infrastructure.persistence.sqlite_function_repository import (
     SQLiteFunctionRepository,
 )
+from event_media_platform.infrastructure.persistence.sqlite_media_asset_repository import (
+    SQLiteMediaAssetRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_participation_media_repository import (
+    SQLiteParticipationMediaRepository,
+)
 from event_media_platform.infrastructure.persistence.sqlite_participation_repository import (
     SQLiteParticipationRepository,
+)
+from event_media_platform.infrastructure.storage.local_file_media_storage import (
+    LocalFileMediaStorage,
 )
 from event_media_platform.presentation.web.app import create_app
 
@@ -63,8 +82,8 @@ def create_app_from_environment(
     """Build and initialize the application from environment settings.
 
     Database initialization and function provisioning are idempotent.
-    Repeated calls with the same configuration reuse the same persistent
-    function and table records.
+    The media ingestion service uses the same persistent database as the
+    participation and authorization workflows.
     """
 
     settings = os.environ if environ is None else environ
@@ -101,10 +120,30 @@ def create_app_from_environment(
             "EVENT_MEDIA_DATABASE_PATH",
             "instance/event-media.sqlite3",
         )
-    ).expanduser()
-
-    database_path = database_path.resolve()
+    ).expanduser().resolve()
     database_path.parent.mkdir(parents=True, exist_ok=True)
+
+    storage_path_value = settings.get(
+        "EVENT_MEDIA_STORAGE_PATH",
+        "instance/media",
+    ).strip()
+
+    if not storage_path_value:
+        raise ValueError(
+            "EVENT_MEDIA_STORAGE_PATH must be a non-empty path"
+        )
+
+    storage_path = Path(storage_path_value).expanduser().resolve()
+
+    ffprobe_executable = settings.get(
+        "EVENT_MEDIA_FFPROBE_EXECUTABLE",
+        "ffprobe",
+    ).strip()
+
+    if not ffprobe_executable:
+        raise ValueError(
+            "EVENT_MEDIA_FFPROBE_EXECUTABLE must be a non-empty string"
+        )
 
     table_references = tuple(
         reference.strip()
@@ -128,6 +167,24 @@ def create_app_from_environment(
     participations = SQLiteParticipationRepository(database)
     authorizations = SQLiteAuthorizationRepository(database)
 
+    # The ingestion service shares the persistent repositories used by
+    # the web authorization and participation workflows.
+    authorization_service = AuthorizationService(
+        participations,
+        authorizations,
+    )
+
+    media_ingestion_service = MediaIngestionService(
+        participations=participations,
+        authorizations=authorization_service,
+        validator=FFprobeMediaContentValidator(
+            ffprobe_executable=ffprobe_executable,
+        ),
+        storage=LocalFileMediaStorage(storage_path),
+        media_assets=SQLiteMediaAssetRepository(database),
+        participation_media=SQLiteParticipationMediaRepository(database),
+    )
+
     app = create_app(
         functions=functions,
         participations=participations,
@@ -138,10 +195,13 @@ def create_app_from_environment(
             settings,
             "EVENT_MEDIA_SECURE_COOKIE",
         ),
+        media_ingestion_service=media_ingestion_service,
     )
 
     app.config["EVENT_MEDIA_ACTIVE_FUNCTION_ID"] = function_id
     app.config["EVENT_MEDIA_DATABASE_PATH"] = str(database_path)
+    app.config["EVENT_MEDIA_STORAGE_PATH"] = str(storage_path)
+    app.config["EVENT_MEDIA_FFPROBE_EXECUTABLE"] = ffprobe_executable
 
     return app
 

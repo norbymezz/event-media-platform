@@ -102,7 +102,7 @@ El recibo de almacenamiento contiene el tamaño en bytes y la huella SHA-256.
 
 La operación `retrieve` devuelve actualmente el contenido completo como `bytes`. Una futura operación HTTP de descarga deberá transmitir el contenido por bloques para evitar consumos de memoria proporcionales al tamaño del archivo.
 
-El almacenamiento físico está implementado como adaptador de infraestructura, pero todavía no está integrado en el flujo web de carga de archivos.
+El almacenamiento físico está integrado en el flujo web de ingesta. Los archivos recibidos se validan y almacenan mediante el servicio de aplicación, conservando el archivo original.
 
 ### Validación del contenido audiovisual
 
@@ -125,7 +125,7 @@ Esta validación comprueba la estructura reconocida por FFprobe, pero no garanti
 
 FFprobe es un ejecutable externo y debe estar disponible en el `PATH` del sistema. No se incorpora una dependencia Python para FFmpeg.
 
-El adaptador está implementado y probado. La validación por streaming está integrada en el servicio de ingesta de aplicación, pero todavía no existe un endpoint HTTP que reciba archivos desde los dispositivos móviles y conecte esa transferencia con el servicio.
+El adaptador está implementado y probado. La validación por streaming está integrada en el servicio de ingesta de aplicación y conectada al endpoint HTTP de carga desde dispositivos móviles.
 
 ### Interfaz web y punto de entrada
 
@@ -142,6 +142,11 @@ La aplicación Flask permite:
 - Registrar explícitamente autorización o denegación para cada finalidad.
 - Visualizar independientemente el estado de entrega individual y publicación.
 - Restringir el registro de autorizaciones al navegador propietario de una participación vigente.
+- Mostrar el formulario de carga de videos cuando existe una participación vigente y la autorización `INDIVIDUAL_DELIVERY` está concedida.
+- Recibir videos mediante `multipart/form-data` en `POST /participaciones/<participation_id>/media`.
+- Validar la propiedad del navegador, la vigencia de la participación y la autorización individual antes de aceptar el archivo.
+- Transferir el contenido por streaming al servicio `MediaIngestionService`, sin cargar el archivo completo en memoria.
+- Responder con códigos HTTP específicos ante errores de validación, autorización, conflicto, tamaño y disponibilidad del servicio.
 
 La fábrica `create_app` recibe los repositorios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
 
@@ -151,6 +156,9 @@ El módulo ejecutable `event_media_platform.presentation.web.run`:
 - Inicializa SQLite.
 - Aprovisiona de forma idempotente la función y sus mesas.
 - Construye la aplicación web con los repositorios persistentes.
+- Configura el almacenamiento local de archivos.
+- Configura el ejecutable externo FFprobe.
+- Construye e inyecta `MediaIngestionService` en la aplicación web.
 - Inicia el servidor Flask.
 
 Variables de entorno principales:
@@ -160,6 +168,8 @@ Variables de entorno principales:
 - `EVENT_MEDIA_SCHEDULED_AT`: fecha y hora ISO 8601 con zona horaria.
 - `EVENT_MEDIA_SECRET_KEY`: clave secreta para firmar las sesiones.
 - `EVENT_MEDIA_DATABASE_PATH`: ruta de la base SQLite; por defecto `instance/event-media.sqlite3`.
+- `EVENT_MEDIA_STORAGE_PATH`: directorio de almacenamiento de los videos; por defecto `instance/media`.
+- `EVENT_MEDIA_FFPROBE_EXECUTABLE`: ejecutable de FFprobe; por defecto `ffprobe`.
 - `EVENT_MEDIA_TABLE_REFERENCES`: referencias de mesas separadas por comas; por defecto `Mesa 1,Mesa 2`.
 - `EVENT_MEDIA_HOST`: dirección de escucha; por defecto `0.0.0.0`.
 - `EVENT_MEDIA_PORT`: puerto HTTP; por defecto `5000`.
@@ -207,11 +217,11 @@ python -m pip install -r requirements.txt
 python -m pip install -r requirements-dev.txt
 ```
 
-FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema.
+FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema, o indicarse mediante `EVENT_MEDIA_FFPROBE_EXECUTABLE`. El proceso debe tener permisos de lectura y escritura sobre el directorio configurado mediante `EVENT_MEDIA_STORAGE_PATH`.
 
 ## Verificación automatizada
 
-Última ejecución registrada de la suite automatizada: **303 pruebas aprobadas y 31 subtests aprobados**.
+Última ejecución registrada de la suite automatizada: **323 pruebas aprobadas y 31 subtests aprobados**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
@@ -235,10 +245,9 @@ Resultado: **4 de 4 casos correctos**.
 
 ## Próximas tareas
 
-1. Implementar el endpoint HTTP de carga de archivos desde dispositivos móviles e integrarlo con el servicio de ingesta por streaming.
-2. Verificar la transferencia, integridad y asociación de archivos con las participaciones.
-3. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
-4. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
-5. Implementar la generación y validación de códigos QR físicos.
+1. Verificar la transferencia real de videos desde dispositivos móviles, su integridad y su asociación con las participaciones.
+2. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
+3. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
+4. Implementar la generación y validación de códigos QR físicos.
 
 El reinicio del entorno de demostración todavía no está implementado. Su alcance previsto es eliminar los datos de participaciones y autorizaciones de prueba, conservando la función y las mesas configuradas.

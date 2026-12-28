@@ -1,4 +1,4 @@
-import re
+﻿import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -165,6 +165,118 @@ class WebRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timezone"):
             create_app_from_environment(settings)
 
+
+
+    def test_runner_configures_media_storage_and_ffprobe(self):
+        app = create_app_from_environment(self.settings)
+
+        expected_storage = (
+            Path("instance/media").resolve()
+        )
+
+        self.assertEqual(
+            app.config["EVENT_MEDIA_STORAGE_PATH"],
+            str(expected_storage),
+        )
+        self.assertEqual(
+            app.config["EVENT_MEDIA_FFPROBE_EXECUTABLE"],
+            "ffprobe",
+        )
+
+    def test_runner_accepts_custom_media_storage_and_ffprobe(self):
+        settings = dict(self.settings)
+        custom_storage = (
+            Path(self.temporary_directory.name) / "custom-media"
+        )
+        settings["EVENT_MEDIA_STORAGE_PATH"] = str(custom_storage)
+        settings["EVENT_MEDIA_FFPROBE_EXECUTABLE"] = "C:/tools/ffprobe.exe"
+
+        app = create_app_from_environment(settings)
+
+        self.assertEqual(
+            app.config["EVENT_MEDIA_STORAGE_PATH"],
+            str(custom_storage.resolve()),
+        )
+        self.assertEqual(
+            app.config["EVENT_MEDIA_FFPROBE_EXECUTABLE"],
+            "C:/tools/ffprobe.exe",
+        )
+
+    def test_runner_rejects_empty_media_storage_path(self):
+        settings = dict(self.settings)
+        settings["EVENT_MEDIA_STORAGE_PATH"] = "   "
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "EVENT_MEDIA_STORAGE_PATH",
+        ):
+            create_app_from_environment(settings)
+
+    def test_runner_rejects_empty_ffprobe_executable(self):
+        settings = dict(self.settings)
+        settings["EVENT_MEDIA_FFPROBE_EXECUTABLE"] = "   "
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "EVENT_MEDIA_FFPROBE_EXECUTABLE",
+        ):
+            create_app_from_environment(settings)
+
+    def test_runner_enables_media_upload_form(self):
+        app = create_app_from_environment(self.settings)
+        app.config["TESTING"] = True
+        client = app.test_client()
+
+        # Establish the browser session.
+        initial_page = client.get("/mesa/Mesa 1")
+        self.assertEqual(initial_page.status_code, 200)
+
+        csrf_match = re.search(
+            rb'name="csrf_token" value="([^"]+)"',
+            initial_page.data,
+        )
+        self.assertIsNotNone(csrf_match)
+        csrf_token = csrf_match.group(1).decode()
+
+        # Create a current participation.
+        participation_response = client.post(
+            "/mesa/Mesa 1/participar",
+            data={"csrf_token": csrf_token},
+        )
+        self.assertEqual(participation_response.status_code, 200)
+
+        participation_match = re.search(
+            rb"Referencia:\s*([0-9a-f-]{36})",
+            participation_response.data,
+        )
+        self.assertIsNotNone(participation_match)
+        participation_id = participation_match.group(1).decode()
+
+        csrf_match = re.search(
+            rb'name="csrf_token" value="([^"]+)"',
+            participation_response.data,
+        )
+        self.assertIsNotNone(csrf_match)
+        csrf_token = csrf_match.group(1).decode()
+
+        # Grant individual video delivery authorization.
+        authorization_response = client.post(
+            f"/participaciones/{participation_id}/autorizaciones/INDIVIDUAL_DELIVERY",
+            data={
+                "csrf_token": csrf_token,
+                "decision": "grant",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(authorization_response.status_code, 200)
+
+        # Verify that the table page now exposes the upload form.
+        table_page = client.get("/mesa/Mesa 1")
+        self.assertEqual(table_page.status_code, 200)
+
+        self.assertIn(b'enctype="multipart/form-data"', table_page.data)
+        self.assertIn(b'name="file"', table_page.data)
+        self.assertIn(b'accept="video/*"', table_page.data)
 
 if __name__ == "__main__":
     unittest.main()
