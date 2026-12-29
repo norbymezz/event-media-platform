@@ -365,9 +365,11 @@ Se establecen las siguientes invariantes:
 
 El resultado global de conformidad se obtiene del informe, no del estado de ejecución técnica.
 
-Únicamente un resultado con ejecución completada y estado global `COMPLIANT` puede habilitar el registro de un nuevo `MEDIA_ASSET` normalizado.
+El estado `COMPLETED` indica que la ejecución técnica finalizó y no determina por sí mismo la conformidad del resultado.
 
-Un resultado `NON_COMPLIANT` o `INDETERMINATE` no habilita ese registro.
+El estado global de conformidad se obtiene del informe de validación. La implementación permite persistir el nuevo `MEDIA_ASSET` derivado junto con su informe, incluso cuando el resultado es `NON_COMPLIANT` o `INDETERMINATE`.
+
+La existencia de un activo derivado no implica que esté habilitado para entrega individual, composición o publicación. La política de habilitación de derivados permanece pendiente de definición.
 
 #### Criterios de validación
 
@@ -408,7 +410,7 @@ Si ambos DAR pueden calcularse y son diferentes, el criterio resulta `FAIL`. Si 
 
 #### Registro del archivo normalizado
 
-El resultado de una normalización conforme podrá registrarse como un nuevo `MEDIA_ASSET`.
+El resultado de una normalización puede registrarse como un nuevo `MEDIA_ASSET` derivado, independientemente de que el informe de conformidad resulte `COMPLIANT`, `NON_COMPLIANT` o `INDETERMINATE`.
 
 Al hacerlo:
 - Se conserva el archivo original sin modificaciones.
@@ -416,12 +418,15 @@ Al hacerlo:
 - Se registra su procedencia mediante `derived_from`.
 - Se registra la versión del perfil de normalización aplicado.
 - Se conservan los metadatos técnicos reales del archivo resultante.
+- Se registra la referencia física del archivo derivado mediante `storage_key`.
 
-La normalización no modifica ni reemplaza el activo original.
+Cada intento de normalización utiliza un espacio de almacenamiento aislado, identificado por el trabajo y su token de ejecución.
 
-Un fallo de ejecución o un resultado no conforme no invalida ni elimina una ingesta original exitosa.
+La finalización del trabajo persiste transaccionalmente su estado, el informe de conformidad, el activo derivado, las relaciones de derivación y su referencia física. La existencia del activo derivado no determina su habilitación para entrega individual, composición o publicación; esa política permanece pendiente de definición.
 
-Los contratos de normalización y validación no implican todavía la integración con herramientas concretas de procesamiento audiovisual ni la persistencia de los informes de conformidad.
+La normalización no modifica ni reemplaza el activo original. Un fallo de ejecución o un resultado no conforme no invalida ni elimina una ingesta original exitosa.
+
+La persistencia de trabajos e informes está implementada, pero todavía no existe un adaptador concreto que ejecute FFmpeg para producir los archivos normalizados.
 
 ## 5. Modelo temporal
 
@@ -528,7 +533,7 @@ El almacenamiento físico local admite escritura por bloques y devuelve un recib
 
 Ante fallos, el servicio intenta compensar las operaciones realizadas en orden inverso. Si una compensación falla, interrumpe las siguientes y conserva el error original junto con los errores de compensación.
 
-La coordinación no implica atomicidad transaccional entre los recursos involucrados. La recepción HTTP desde dispositivos móviles todavía no está integrada: el endpoint de carga y su conexión con el servicio de ingesta permanecen pendientes.
+La coordinación no implica atomicidad transaccional entre los recursos involucrados. El endpoint HTTP de carga está integrado con el servicio de ingesta y verifica la sesión, su vigencia y la autorización correspondiente antes de procesar el archivo. Sin embargo, todavía no se ha verificado el circuito integral de carga de videos desde un dispositivo móvil.
 
 ### 9.2 Normalización audiovisual
 
@@ -545,7 +550,9 @@ El servicio de aplicación realiza las comprobaciones de conformidad sobre los m
 
 La validación distingue entre resultados conformes, no conformes e indeterminados.
 
-La implementación incluye la integración técnica con FFmpeg y FFprobe mediante un adaptador de infraestructura. La persistencia de los resultados de normalización y de los informes de conformidad todavía no está implementada.
+La validación técnica del contenido durante la ingesta utiliza FFprobe mediante `FFprobeMediaContentValidator`. Esta integración no constituye un adaptador de normalización con FFmpeg: todavía no existe una implementación concreta de `MediaNormalizer` que ejecute esa herramienta.
+
+La persistencia de trabajos de normalización está implementada en SQLite, incluyendo estados, leases de ejecución, recuperación de trabajos cuyo lease venció e informes de conformidad. La finalización persiste transaccionalmente el estado del trabajo, el informe, el activo derivado, las relaciones de derivación y su `storage_key`. Todavía están pendientes el adaptador concreto de FFmpeg y el worker que coordine la ejecución automática de los trabajos.
 
 ### 9.3 Infraestructura y persistencia
 
@@ -558,6 +565,8 @@ Se encuentra implementada una infraestructura SQLite para:
 - Activos audiovisuales.
 - Asociaciones N:M entre participaciones y activos audiovisuales.
 - Relaciones ordenadas de derivación entre activos audiovisuales.
+- Trabajos persistentes de normalización audiovisual, con estados, leases e informes de conformidad.
+- Referencias físicas (`storage_key`) de los activos derivados.
 
 La provisión de funciones y sus QR (mesas) es transaccional e idempotente. La configuración se identifica mediante el guion, el horario programado y el conjunto de referencias QR. Los horarios se normalizan a UTC y las provisiones repetidas conservan el estado de habilitación de los QR existentes.
 
@@ -567,14 +576,31 @@ La persistencia de participaciones garantiza la exclusividad de una participaci�
 
 La persistencia de autorizaciones conserva cada decisión asociada a su participación y finalidad. La secuencia de decisiones se asigna de forma creciente e independiente por finalidad, y permite determinar el permiso vigente sin eliminar el historial.
 
-El punto de entrada ejecutable y la interfaz web Flask están implementados. Se realizaron pruebas funcionales desde dispositivos móviles, incluyendo el registro y la recuperación de autorizaciones desde SQLite.
+El punto de entrada ejecutable y la interfaz web Flask están implementados. Se realizaron pruebas funcionales desde dispositivos móviles, incluyendo el registro y la recuperación de autorizaciones desde SQLite. Estas pruebas no verificaron el circuito integral de carga de videos.
 
 Las pruebas automatizadas incluyen verificaciones de concurrencia para el registro de decisiones de autorización.
 
 Continúan pendientes:
-- La generación y administración de códigos QR físicos.
+
+**Acceso e identificación de participantes**
+- La generación y administración de códigos QR físicos asociados a las mesas y funciones.
+- La definición de una modalidad de acceso que contemple tanto dispositivos conectados a la misma red Wi-Fi que el servidor como dispositivos que utilicen datos móviles u otras redes. La implementación del acceso externo queda diferida y no condiciona las pruebas locales iniciales.
+
+**Experiencia y captura desde dispositivos móviles**
 - La revisión de la experiencia de usuario del conflicto y reemplazo de participaciones.
-- La captura desde el navegador.
-- La integración del endpoint HTTP de carga de archivos con el servicio de ingesta.
-- La sincronización audiovisual y la composición de producciones.
-- La persistencia de los resultados de normalización y de los informes de conformidad.
+- La implementación de la captura de video desde el navegador, incluyendo el acceso a la cámara del dispositivo.
+- La verificación integral del circuito desde un dispositivo móvil: acceso, participación, autorizaciones, revocaciones, captura y carga de videos, incluyendo pruebas mediante datos móviles.
+
+**Preparación y repetibilidad de las pruebas**
+- La implementación de un mecanismo controlado para reiniciar los datos de prueba, sin borrar indiscriminadamente la información persistente.
+- La posibilidad de repetir las pruebas desde un estado inicial, incluyendo participaciones, autorizaciones, revocaciones, activos, trabajos de normalización y archivos asociados, con un alcance de limpieza explícitamente definido.
+
+**Preparación de activos audiovisuales**
+- La persistencia de perfiles de normalización y sus versiones.
+- La implementación del adaptador de normalización mediante FFmpeg.
+- La implementación del worker para ejecutar automáticamente los trabajos de normalización.
+- La definición de la política de habilitación de activos derivados para entrega individual, composición y publicación.
+
+**Etapa audiovisual posterior**
+- La sincronización audiovisual.
+- La composición y generación de producciones individuales.

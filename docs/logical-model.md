@@ -400,8 +400,10 @@ Representa el resultado integral de una operación de normalización audiovisual
 - Una ejecución `FAILED` no puede tener un informe de validación.
 - El informe se genera únicamente cuando existe un resultado técnico que pueda evaluarse.
 - La conformidad es independiente del éxito técnico de la ejecución.
-- Solo un resultado con estado global `COMPLIANT` puede considerarse apto para registrarse como un nuevo MEDIA_ASSET normalizado.
-- Un resultado `NON_COMPLIANT` o `INDETERMINATE` no debe registrarse como activo normalizado.
+- El estado `COMPLETED` representa la finalización de la ejecución técnica y no determina la conformidad del resultado.
+- La conformidad se establece independientemente mediante el informe de validación.
+- La implementación actual permite persistir un `MEDIA_ASSET` derivado junto con su informe, incluso cuando el resultado es `NON_COMPLIANT` o `INDETERMINATE`.
+- La existencia de un activo derivado no implica que esté habilitado para su consumo. La política general de habilitación según el estado de conformidad está pendiente de definición.
 - El activo original permanece inmutable, independientemente del resultado de la normalización.
 
 ### 2.15 Criterios de validación de normalización
@@ -462,7 +464,9 @@ No se definen todavía:
 - Catálogos definitivos de tipos y finalidades.
 - Gestión de identidad de las personas participantes.
 - Detalles de sincronización audiovisual.
-- Persistencia de perfiles de normalización e informes de conformidad.
-- Registro de activos derivados a partir de resultados de normalización conformes.
+- Persistencia de perfiles de normalización.
+- Política de habilitación de activos derivados para su consumo según el resultado de conformidad.
+- Implementación del adaptador de normalización audiovisual basado en FFmpeg.
+- Ejecución automatizada de los jobs de normalización.
 
-Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La integración con FFmpeg y FFprobe está implementada en infraestructura. Todavía está pendiente la persistencia de perfiles de normalización e informes de conformidad, así como el registro de activos derivados a partir de resultados conformes.
+Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La validación de contenido mediante FFprobe está integrada en el proceso de ingesta. La persistencia de jobs de normalización, informes de conformidad y activos derivados está implementada. Todavía están pendientes la persistencia específica de perfiles de normalización, un adaptador que ejecute FFmpeg y un worker que coordine la ejecución completa de los jobs. La política general de habilitación de activos derivados para su consumo también está pendiente de definición.

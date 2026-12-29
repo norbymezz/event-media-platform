@@ -38,7 +38,9 @@ El modelo conceptual y lógico, los contratos y varios servicios de aplicación 
 - Registro de `MEDIA_ASSET` con procedencia `SPECTATOR_UPLOAD`.
 - Asociación N:M entre activos audiovisuales y participaciones.
 - Compensación ante fallos durante la ingesta.
-- Normalización y validación audiovisual mediante perfiles identificados y versionados.
+- Validación técnica del contenido audiovisual durante la ingesta mediante FFprobe.
+- Modelo, contratos y servicios para normalización audiovisual mediante perfiles.
+- Persistencia de trabajos de normalización, informes de conformidad y activos derivados.
 
 ### Autorizaciones
 
@@ -65,6 +67,7 @@ La infraestructura SQLite implementa persistencia para:
 - Autorizaciones e historial de decisiones.
 - Activos audiovisuales y relaciones ordenadas de derivación.
 - Asociaciones N:M entre participaciones y activos audiovisuales.
+- Trabajos persistentes de normalización, incluidos estados, leases e informes de conformidad.
 
 Incluye:
 
@@ -78,6 +81,9 @@ Incluye:
 - Registro de decisiones de autorización con secuencia creciente por participación y finalidad.
 - Persistencia transaccional de las decisiones y su secuencia.
 - Configuración uniforme de conexiones y timeout.
+- Recuperación de trabajos con leases vencidos.
+- Finalización transaccional de trabajos, informes, activos derivados, relaciones y referencias de almacenamiento.
+- Referencias `storage_key` para localizar archivos físicos asociados a activos.
 
 Las pruebas automatizadas incluyen una prueba concurrente de escritura de autorizaciones con ocho workers y ocho decisiones por worker.
 
@@ -100,9 +106,11 @@ Sus características son:
 
 El recibo de almacenamiento contiene el tamaño en bytes y la huella SHA-256.
 
-La operación `retrieve` devuelve actualmente el contenido completo como `bytes`. Una futura operación HTTP de descarga deberá transmitir el contenido por bloques para evitar consumos de memoria proporcionales al tamaño del archivo.
+La descarga individual está implementada mediante el servicio `MediaDeliveryService` y la interfaz HTTP. Sin embargo, `retrieve` carga actualmente el archivo completo como `bytes`, que Flask entrega mediante `BytesIO`. La transferencia de descarga todavía no está implementada de extremo a extremo por bloques.
 
 El almacenamiento físico está integrado en el flujo web de ingesta. Los archivos recibidos se validan y almacenan mediante el servicio de aplicación, conservando el archivo original.
+
+El almacenamiento de archivos derivados de la normalización utiliza un mecanismo separado, que aísla los archivos de cada intento mediante la identidad del trabajo y su token. Esto evita que los intentos concurrentes o repetidos compartan accidentalmente el mismo destino físico.
 
 ### Validación del contenido audiovisual
 
@@ -126,6 +134,20 @@ Esta validación comprueba la estructura reconocida por FFprobe, pero no garanti
 FFprobe es un ejecutable externo y debe estar disponible en el `PATH` del sistema. No se incorpora una dependencia Python para FFmpeg.
 
 El adaptador está implementado y probado. La validación por streaming está integrada en el servicio de ingesta de aplicación y conectada al endpoint HTTP de carga desde dispositivos móviles.
+
+### Normalización audiovisual
+
+La normalización cuenta con modelos de dominio, contratos, perfiles, servicios de aplicación y persistencia de trabajos en SQLite.
+
+Los trabajos mantienen sus estados, leases, vencimientos e informes de conformidad. La recuperación permite volver a reclamar trabajos cuyos leases hayan vencido.
+
+La finalización de un trabajo persiste transaccionalmente su estado, el informe de conformidad, el activo derivado, sus relaciones de derivación y la referencia al archivo físico.
+
+El estado `COMPLETED` representa la finalización técnica de la ejecución y no determina la conformidad del resultado. El informe registra por separado si el resultado es `COMPLIANT`, `NON_COMPLIANT` o `INDETERMINATE`. Actualmente, el activo derivado se persiste incluso cuando el resultado no es conforme o no puede determinarse.
+
+La persistencia del activo no implica que esté habilitado para entrega individual, composición o publicación. La política de habilitación de derivados todavía está pendiente.
+
+La ejecución efectiva de FFmpeg todavía no está integrada: falta implementar el adaptador concreto de `MediaNormalizer` y el worker que tome y procese automáticamente los trabajos. También está pendiente la persistencia de perfiles y sus versiones como entidades independientes.
 
 ### Interfaz web y punto de entrada
 
@@ -182,6 +204,8 @@ La clave secreta y el identificador de función deben mantenerse estables entre 
 
 Se realizaron pruebas funcionales desde dos teléfonos y dos mesas diferentes, conectados a la misma red local.
 
+El acceso desde redes externas y mediante datos móviles todavía no fue verificado; se contempla como una etapa posterior.
+
 Se verificaron:
 
 - El acceso a las páginas de ambas mesas.
@@ -221,13 +245,13 @@ FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema
 
 ## Verificación automatizada
 
-Última ejecución registrada de la suite automatizada: **323 pruebas aprobadas y 31 subtests aprobados**.
+Última ejecución de la suite automatizada: **382 pruebas aprobadas**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -m pytest -q
+python -m unittest discover -s tests -v
 ```
 
 ### Verificación real de FFprobe
@@ -245,9 +269,21 @@ Resultado: **4 de 4 casos correctos**.
 
 ## Próximas tareas
 
-1. Verificar la transferencia real de videos desde dispositivos móviles, su integridad y su asociación con las participaciones.
-2. Revisar la presentación y el orden del conflicto de participación y las opciones de autorización en la interfaz.
-3. Definir e implementar una operación local de reinicio del entorno de demostración, protegida contra su ejecución accidental y que conserve la configuración de funciones y mesas.
-4. Implementar la generación y validación de códigos QR físicos.
+### Captura e ingesta
 
-El reinicio del entorno de demostración todavía no está implementado. Su alcance previsto es eliminar los datos de participaciones y autorizaciones de prueba, conservando la función y las mesas configuradas.
+1. Completar la verificación integral de la carga desde dispositivos móviles, incluida la integridad de los archivos y su asociación con las participaciones.
+2. Implementar la captura de video desde el navegador y el acceso a la cámara.
+3. Verificar el acceso desde redes externas y mediante datos móviles.
+4. Revisar la experiencia de conflicto y reemplazo de participaciones.
+
+### Operación
+
+5. Definir e implementar una operación controlada de limpieza y reinicio de datos de prueba. Su alcance debe contemplar participaciones, autorizaciones y revocaciones, activos audiovisuales, trabajos de normalización y archivos físicos asociados. También debe definirse qué configuración se conserva.
+6. Implementar la generación, administración e impresión de códigos QR físicos.
+
+### Procesamiento audiovisual
+
+7. Implementar la persistencia de perfiles de normalización y sus versiones.
+8. Implementar el adaptador de normalización mediante FFmpeg y el worker de ejecución de trabajos.
+9. Definir la política que habilita los activos derivados para entrega, composición y publicación.
+10. Implementar la sincronización audiovisual y la composición de producciones individuales.
