@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS media_assets (
     provenance TEXT NOT NULL
         CHECK (length(trim(provenance)) > 0),
     created_at TEXT NOT NULL,
+    storage_key TEXT,
     technical_metadata_json TEXT,
     normalization_profile_id TEXT,
     normalization_profile_version TEXT,
@@ -286,5 +287,33 @@ class SQLiteDatabase:
 
         try:
             connection.executescript(_SCHEMA)
+
+            # Migrate existing databases before creating the storage-key index.
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                media_asset_columns = {
+                    row["name"]
+                    for row in connection.execute(
+                        "PRAGMA table_info(media_assets)"
+                    )
+                }
+
+                if "storage_key" not in media_asset_columns:
+                    connection.execute(
+                        "ALTER TABLE media_assets ADD COLUMN storage_key TEXT"
+                    )
+
+                connection.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                        uq_media_assets_storage_key
+                    ON media_assets (storage_key)
+                    WHERE storage_key IS NOT NULL
+                    """
+                )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
         finally:
             connection.close()

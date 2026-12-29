@@ -48,6 +48,7 @@ class CompleteRepositoryContract:
         derived_media_asset: MediaAsset,
         validation_report: NormalizationValidationReport,
         finished_at: datetime,
+        storage_key: str,
     ) -> bool:
         return False
 

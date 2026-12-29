@@ -175,6 +175,33 @@ class SQLiteMediaAssetRepositoryTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.repository.get("not-a-uuid")
 
+    def test_get_storage_key_returns_none_for_missing_or_unassigned_assets(self) -> None:
+        asset = self.make_asset()
+        self.repository.add(asset)
+
+        self.assertIsNone(self.repository.get_storage_key(asset.id))
+        self.assertIsNone(self.repository.get_storage_key(uuid4()))
+
+    def test_get_storage_key_returns_persisted_storage_reference(self) -> None:
+        asset = self.make_asset()
+        storage_key = "attempt-storage-key"
+        self.repository.add(asset)
+
+        with closing(self.database.connect()) as connection:
+            connection.execute(
+                "UPDATE media_assets SET storage_key = ? WHERE id = ?",
+                (storage_key, str(asset.id)),
+            )
+
+        self.assertEqual(
+            self.repository.get_storage_key(asset.id),
+            storage_key,
+        )
+
+    def test_get_storage_key_rejects_invalid_identifier_type(self) -> None:
+        with self.assertRaises(TypeError):
+            self.repository.get_storage_key("not-a-uuid")
+
     def test_delete_rejects_invalid_identifier_type(self) -> None:
         with self.assertRaises(TypeError):
             self.repository.delete("not-a-uuid")

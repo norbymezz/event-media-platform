@@ -353,6 +353,52 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(self.repository.get(job.id), before)
 
+    def test_fail_rejects_lease_expiring_at_finished_at_without_changes(
+        self,
+    ) -> None:
+        job = self.make_job()
+        self.repository.create_if_absent(job)
+
+        token = uuid4()
+        claimed_at = self.now + timedelta(seconds=1)
+        expiration = claimed_at + timedelta(minutes=5)
+        self.repository.claim(
+            job.id, token, claimed_at, expiration
+        )
+        before = self.repository.get(job.id)
+
+        result = self.repository.fail(
+            job.id,
+            token,
+            "Fallo al vencer el lease",
+            expiration,
+        )
+
+        self.assertFalse(result)
+        self.assertEqual(self.repository.get(job.id), before)
+
+    def test_fail_rejects_expired_lease_without_changes(self) -> None:
+        job = self.make_job()
+        self.repository.create_if_absent(job)
+
+        token = uuid4()
+        claimed_at = self.now + timedelta(seconds=1)
+        expiration = claimed_at + timedelta(minutes=5)
+        self.repository.claim(
+            job.id, token, claimed_at, expiration
+        )
+        before = self.repository.get(job.id)
+
+        result = self.repository.fail(
+            job.id,
+            token,
+            "Fallo despues del vencimiento",
+            expiration + timedelta(seconds=1),
+        )
+
+        self.assertFalse(result)
+        self.assertEqual(self.repository.get(job.id), before)
+
     def test_fail_unknown_job_returns_false(self) -> None:
         result = self.repository.fail(
             uuid4(),
@@ -400,6 +446,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             derived_asset,
             report,
             finished_at,
+            "test-normalization-key-1",
         )
 
         self.assertTrue(result)
@@ -418,6 +465,10 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
         self.assertEqual(
             self.asset_repository.get(derived_asset.id),
             derived_asset,
+        )
+        self.assertEqual(
+            self.asset_repository.get_storage_key(derived_asset.id),
+            "test-normalization-key-1",
         )
 
     def test_complete_accepts_non_compliant_report(self) -> None:
@@ -443,6 +494,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_derived_asset(job),
             report,
             claimed_at + timedelta(minutes=1),
+            "test-normalization-key-2",
         )
 
         self.assertTrue(result)
@@ -481,6 +533,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_derived_asset(job),
             self.make_report(job),
             expiration + timedelta(minutes=1),
+            "test-normalization-key-3",
         )
 
         self.assertFalse(result)
@@ -498,6 +551,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_derived_asset(job),
             self.make_report(job),
             self.now + timedelta(seconds=1),
+            "test-normalization-key-4",
         )
 
         self.assertFalse(result)
@@ -505,6 +559,118 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.asset_repository.get(job.derived_media_asset_id)
         )
 
+    def test_complete_rejects_duplicate_storage_key_without_changes(self) -> None:
+        first_job = self.make_job()
+        self.repository.create_if_absent(first_job)
+
+        first_token = uuid4()
+        first_claimed_at = self.now + timedelta(seconds=1)
+        self.assertIsNotNone(
+            self.repository.claim(
+                first_job.id,
+                first_token,
+                first_claimed_at,
+                first_claimed_at + timedelta(minutes=5),
+            )
+        )
+
+        first_asset = self.make_derived_asset(first_job)
+        storage_key = "duplicate-normalization-key"
+
+        self.assertTrue(
+            self.repository.complete(
+                first_job.id,
+                first_token,
+                first_asset,
+                self.make_report(first_job),
+                first_claimed_at + timedelta(minutes=1),
+                storage_key,
+            )
+        )
+
+        second_original_asset = MediaAsset(
+            id=uuid4(),
+            provenance="spectator_upload",
+            created_at=self.now,
+        )
+        self.asset_repository.add(second_original_asset)
+
+        second_job = self.make_job(
+            original_media_asset_id=second_original_asset.id
+        )
+        self.repository.create_if_absent(second_job)
+
+        second_token = uuid4()
+        second_claimed_at = self.now + timedelta(seconds=2)
+        self.assertIsNotNone(
+            self.repository.claim(
+                second_job.id,
+                second_token,
+                second_claimed_at,
+                second_claimed_at + timedelta(minutes=5),
+            )
+        )
+
+        before = self.repository.get(second_job.id)
+        second_asset = self.make_derived_asset(second_job)
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.repository.complete(
+                second_job.id,
+                second_token,
+                second_asset,
+                self.make_report(second_job),
+                second_claimed_at + timedelta(minutes=1),
+                storage_key,
+            )
+
+        self.assertEqual(self.repository.get(second_job.id), before)
+        self.assertIsNone(self.asset_repository.get(second_asset.id))
+        self.assertEqual(
+            self.asset_repository.get_storage_key(first_asset.id),
+            storage_key,
+        )
+
+    def test_complete_rejects_invalid_storage_keys_without_changes(self) -> None:
+        invalid_keys = (
+            ("", ValueError),
+            ("   ", ValueError),
+            (" invalid-key ", ValueError),
+            (None, TypeError),
+            (123, TypeError),
+        )
+
+        for storage_key, expected_exception in invalid_keys:
+            with self.subTest(storage_key=storage_key):
+                job = self.make_job()
+                self.repository.create_if_absent(job)
+
+                token = uuid4()
+                claimed_at = self.now + timedelta(seconds=1)
+                self.repository.claim(
+                    job.id,
+                    token,
+                    claimed_at,
+                    claimed_at + timedelta(minutes=5),
+                )
+
+                before = self.repository.get(job.id)
+                derived_asset = self.make_derived_asset(job)
+
+                with self.assertRaises(expected_exception):
+                    self.repository.complete(
+                        job.id,
+                        token,
+                        derived_asset,
+                        self.make_report(job),
+                        claimed_at + timedelta(minutes=1),
+                        storage_key,
+                    )
+
+                self.assertEqual(self.repository.get(job.id), before)
+                self.assertIsNone(
+                    self.asset_repository.get(derived_asset.id)
+                )
     def test_complete_pending_job_returns_false_without_changes(self) -> None:
         job = self.make_job()
         self.repository.create_if_absent(job)
@@ -516,6 +682,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_derived_asset(job),
             self.make_report(job),
             self.now + timedelta(seconds=1),
+            "test-normalization-key-5",
         )
 
         self.assertFalse(result)
@@ -550,6 +717,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 invalid_asset,
                 self.make_report(job),
                 claimed_at + timedelta(minutes=1),
+                "test-normalization-key-6",
             )
 
         self.assertEqual(self.repository.get(job.id), before)
@@ -589,6 +757,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 self.make_derived_asset(job),
                 invalid_report,
                 claimed_at + timedelta(minutes=1),
+                "test-normalization-key-7",
             )
 
         self.assertEqual(self.repository.get(job.id), before)
@@ -617,6 +786,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_derived_asset(job),
             self.make_report(job),
             expiration,
+            "test-normalization-key-8",
         )
 
         self.assertFalse(result)
@@ -666,11 +836,15 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 invalid_asset,
                 self.make_report(job),
                 claimed_at + timedelta(minutes=1),
+                "test-normalization-key-9",
             )
 
         self.assertEqual(self.repository.get(job.id), before)
         self.assertIsNone(
             self.asset_repository.get(job.derived_media_asset_id)
+        )
+        self.assertIsNone(
+            self.asset_repository.get_storage_key(invalid_asset.id)
         )
 
 if __name__ == "__main__":

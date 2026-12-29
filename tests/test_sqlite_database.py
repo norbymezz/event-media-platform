@@ -390,5 +390,99 @@ class SQLiteDatabaseTests(unittest.TestCase):
                 )
 
 
+    def test_initialize_migrates_legacy_media_assets_without_losing_data(self):
+        """Add the storage key to a legacy table without losing its rows."""
+        with tempfile.TemporaryDirectory() as directory:
+            legacy_path = Path(directory) / "legacy.sqlite3"
+
+            with closing(sqlite3.connect(legacy_path)) as connection:
+                connection.execute(
+                    """
+                    CREATE TABLE media_assets (
+                        id TEXT PRIMARY KEY,
+                        provenance TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    INSERT INTO media_assets (id, provenance, created_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (
+                        "legacy-asset",
+                        "SPECTATOR_UPLOAD",
+                        "2030-01-01T12:00:00+00:00",
+                    ),
+                )
+                connection.commit()
+
+            legacy_database = SQLiteDatabase(legacy_path)
+            legacy_database.initialize()
+
+            with closing(legacy_database.connect()) as connection:
+                columns = {
+                    row["name"]
+                    for row in connection.execute(
+                        "PRAGMA table_info(media_assets)"
+                    )
+                }
+                asset = connection.execute(
+                    "SELECT * FROM media_assets WHERE id = ?",
+                    ("legacy-asset",),
+                ).fetchone()
+                indexes = {
+                    row["name"]
+                    for row in connection.execute(
+                        "PRAGMA index_list(media_assets)"
+                    )
+                }
+
+        self.assertIn("storage_key", columns)
+        self.assertIsNotNone(asset)
+        self.assertEqual(asset["provenance"], "SPECTATOR_UPLOAD")
+        self.assertIsNone(asset["storage_key"])
+        self.assertIn("uq_media_assets_storage_key", indexes)
+
+    def test_media_asset_storage_key_is_unique_but_nullable(self):
+        """Allow null keys while rejecting duplicate physical references."""
+        first_id = str(uuid4())
+        second_id = str(uuid4())
+
+        with closing(self.database.connect()) as connection:
+            for asset_id in (first_id, second_id):
+                connection.execute(
+                    """
+                    INSERT INTO media_assets (
+                        id, provenance, created_at, storage_key
+                    )
+                    VALUES (?, ?, ?, NULL)
+                    """,
+                    (
+                        asset_id,
+                        "NORMALIZED_OUTPUT",
+                        "2030-01-01T12:00:00+00:00",
+                    ),
+                )
+
+            connection.execute(
+                "UPDATE media_assets SET storage_key = ? WHERE id = ?",
+                ("attempt-storage-key", first_id),
+            )
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    "UPDATE media_assets SET storage_key = ? WHERE id = ?",
+                    ("attempt-storage-key", second_id),
+                )
+
+            second_key = connection.execute(
+                "SELECT storage_key FROM media_assets WHERE id = ?",
+                (second_id,),
+            ).fetchone()["storage_key"]
+
+        self.assertIsNone(second_key)
+
 if __name__ == "__main__":
     unittest.main()

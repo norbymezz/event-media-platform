@@ -164,6 +164,110 @@ class LocalFileMediaStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LocalFileMediaStorage(self.root, chunk_size_bytes=0)
 
+    def test_store_attempt_returns_opaque_key_and_integrity_data(self) -> None:
+        job_id = uuid4()
+        lease_token = uuid4()
+        content = b"attempt-content"
+
+        receipt = self.storage.store_attempt(
+            job_id,
+            lease_token,
+            BytesIO(content),
+        )
+
+        self.assertEqual(receipt.size_bytes, len(content))
+        self.assertEqual(receipt.sha256, hashlib.sha256(content).hexdigest())
+        self.assertEqual(
+            self.storage.retrieve_by_key(receipt.storage_key),
+            content,
+        )
+
+    def test_same_attempt_cannot_overwrite_existing_content(self) -> None:
+        job_id = uuid4()
+        lease_token = uuid4()
+        original_content = b"original-content"
+
+        receipt = self.storage.store_attempt(
+            job_id,
+            lease_token,
+            BytesIO(original_content),
+        )
+
+        with self.assertRaises(FileExistsError):
+            self.storage.store_attempt(
+                job_id,
+                lease_token,
+                BytesIO(b"changed-content"),
+            )
+
+        self.assertEqual(
+            self.storage.retrieve_by_key(receipt.storage_key),
+            original_content,
+        )
+
+    def test_attempts_with_different_tokens_are_isolated(self) -> None:
+        job_id = uuid4()
+        first_token = uuid4()
+        second_token = uuid4()
+
+        first = self.storage.store_attempt(
+            job_id, first_token, BytesIO(b"first")
+        )
+        second = self.storage.store_attempt(
+            job_id, second_token, BytesIO(b"second")
+        )
+
+        self.assertNotEqual(first.storage_key, second.storage_key)
+        self.assertEqual(self.storage.retrieve_by_key(first.storage_key), b"first")
+        self.assertEqual(self.storage.retrieve_by_key(second.storage_key), b"second")
+
+    def test_attempts_with_different_jobs_are_isolated(self) -> None:
+        lease_token = uuid4()
+
+        first = self.storage.store_attempt(
+            uuid4(), lease_token, BytesIO(b"first")
+        )
+        second = self.storage.store_attempt(
+            uuid4(), lease_token, BytesIO(b"second")
+        )
+
+        self.assertNotEqual(first.storage_key, second.storage_key)
+        self.assertEqual(self.storage.retrieve_by_key(first.storage_key), b"first")
+        self.assertEqual(self.storage.retrieve_by_key(second.storage_key), b"second")
+
+    def test_delete_attempt_by_key_is_idempotent(self) -> None:
+        receipt = self.storage.store_attempt(
+            uuid4(), uuid4(), BytesIO(b"content")
+        )
+
+        self.storage.delete_by_key(receipt.storage_key)
+        self.storage.delete_by_key(receipt.storage_key)
+
+        self.assertIsNone(self.storage.retrieve_by_key(receipt.storage_key))
+
+    def test_attempt_storage_rejects_invalid_identifiers(self) -> None:
+        with self.assertRaises(TypeError):
+            self.storage.store_attempt("invalid", uuid4(), BytesIO(b"x"))
+        with self.assertRaises(TypeError):
+            self.storage.store_attempt(uuid4(), "invalid", BytesIO(b"x"))
+
+    def test_storage_key_rejects_noncanonical_or_invalid_values(self) -> None:
+        with self.assertRaises(TypeError):
+            self.storage.retrieve_by_key(uuid4())
+        with self.assertRaises(ValueError):
+            self.storage.retrieve_by_key("../outside.media")
+        with self.assertRaises(ValueError):
+            self.storage.delete_by_key(str(uuid4()).upper())
+
+    def test_attempt_storage_respects_file_size_limit(self) -> None:
+        with self.assertRaises(ValueError):
+            self.storage.store_attempt(
+                uuid4(), uuid4(), BytesIO(b"x" * 21)
+            )
+
+        self.assertEqual(list(self.root.glob("*.media")), [])
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

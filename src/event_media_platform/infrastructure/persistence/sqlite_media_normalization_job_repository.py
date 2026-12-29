@@ -226,6 +226,7 @@ class SQLiteMediaNormalizationJobRepository(
         derived_media_asset: MediaAsset,
         validation_report: NormalizationValidationReport,
         finished_at: datetime,
+        storage_key: str,
     ) -> bool:
         """Atomically persist a derived asset and complete its current job."""
         if not isinstance(job_id, UUID):
@@ -242,6 +243,12 @@ class SQLiteMediaNormalizationJobRepository(
             )
         if not isinstance(finished_at, datetime):
             raise TypeError("finished_at debe ser datetime")
+        if not isinstance(storage_key, str):
+            raise TypeError("storage_key debe ser str")
+        if not storage_key or storage_key != storage_key.strip():
+            raise ValueError(
+                "storage_key no puede estar vacía ni tener espacios externos"
+            )
         if finished_at.tzinfo is None or finished_at.utcoffset() is None:
             raise ValueError("finished_at debe incluir zona horaria")
 
@@ -390,9 +397,10 @@ class SQLiteMediaNormalizationJobRepository(
                         created_at,
                         technical_metadata_json,
                         normalization_profile_id,
-                        normalization_profile_version
+                        normalization_profile_version,
+                        storage_key
                     )
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         asset_data["id"],
@@ -401,6 +409,7 @@ class SQLiteMediaNormalizationJobRepository(
                         metadata_json,
                         asset_data["normalization_profile_id"],
                         asset_data["normalization_profile_version"],
+                        storage_key,
                     ),
                 )
 
@@ -450,7 +459,7 @@ class SQLiteMediaNormalizationJobRepository(
             try:
                 row = connection.execute(
                     """
-                    SELECT status, lease_token, started_at
+                    SELECT status, lease_token, started_at, lease_expires_at
                     FROM media_normalization_jobs
                     WHERE id = ?
                     """,
@@ -466,10 +475,17 @@ class SQLiteMediaNormalizationJobRepository(
                     return False
 
                 started_at = datetime.fromisoformat(row["started_at"])
+                lease_expires_at = datetime.fromisoformat(
+                    row["lease_expires_at"]
+                )
                 if finished_at < started_at:
                     raise ValueError(
                         "finished_at no puede ser anterior a started_at"
                     )
+
+                if finished_at >= lease_expires_at:
+                    connection.commit()
+                    return False
 
                 cursor = connection.execute(
                     """

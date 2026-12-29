@@ -141,6 +141,27 @@ class SQLiteMediaAssetRepository(MediaAssetRepository):
 
         return media_asset_from_dict(data)
 
+    def get_storage_key(self, media_asset_id: UUID) -> str | None:
+        """Return the physical storage key associated with an asset.
+
+        The storage key is infrastructure metadata and is deliberately kept
+        outside the MediaAsset domain entity.
+        """
+        if not isinstance(media_asset_id, UUID):
+            raise TypeError("media_asset_id must be UUID")
+
+        with closing(self._database.connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT storage_key
+                FROM media_assets
+                WHERE id = ?
+                """,
+                (str(media_asset_id),),
+            ).fetchone()
+
+        return row["storage_key"] if row is not None else None
+
     def delete(self, media_asset_id: UUID) -> None:
         """Delete an asset if no other asset derives from it.
 

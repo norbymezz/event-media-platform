@@ -4,13 +4,22 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 
 @dataclass(frozen=True, slots=True)
 class StorageReceipt:
     """Describe el resultado verificable de almacenar un archivo."""
 
+    size_bytes: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptStorageReceipt:
+    """Identifica el archivo inmutable producido por un intento."""
+
+    storage_key: str
     size_bytes: int
     sha256: str
 
@@ -162,6 +171,56 @@ class LocalFileMediaStorage:
     def delete(self, media_asset_id: UUID) -> None:
         """Elimina un archivo; la operación es idempotente."""
         self._path_for(media_asset_id).unlink(missing_ok=True)
+
+    def store_attempt(
+        self,
+        job_id: UUID,
+        lease_token: UUID,
+        source: BinaryIO,
+    ) -> AttemptStorageReceipt:
+        """Store an attempt under a key isolated by job and lease token."""
+        storage_id = self._attempt_storage_id(job_id, lease_token)
+        receipt = self.store_stream(storage_id, source)
+        return AttemptStorageReceipt(
+            storage_key=str(storage_id),
+            size_bytes=receipt.size_bytes,
+            sha256=receipt.sha256,
+        )
+
+    def retrieve_by_key(self, storage_key: str) -> bytes | None:
+        """Retrieve content using a validated opaque storage key."""
+        storage_id = self._storage_id_from_key(storage_key)
+        return self.retrieve(storage_id)
+
+    def delete_by_key(self, storage_key: str) -> None:
+        """Delete one attempt file; the operation is idempotent."""
+        storage_id = self._storage_id_from_key(storage_key)
+        self.delete(storage_id)
+
+    @staticmethod
+    def _attempt_storage_id(job_id: UUID, lease_token: UUID) -> UUID:
+        """Derive a stable physical identifier for one execution attempt."""
+        if not isinstance(job_id, UUID):
+            raise TypeError("job_id debe ser UUID")
+        if not isinstance(lease_token, UUID):
+            raise TypeError("lease_token debe ser UUID")
+        return uuid5(
+            NAMESPACE_URL,
+            f"event-media-platform:normalization-attempt:{job_id}:{lease_token}",
+        )
+
+    @staticmethod
+    def _storage_id_from_key(storage_key: str) -> UUID:
+        """Accept only canonical UUID keys; never interpret arbitrary paths."""
+        if not isinstance(storage_key, str):
+            raise TypeError("storage_key debe ser str")
+        try:
+            storage_id = UUID(storage_key)
+        except ValueError as error:
+            raise ValueError("storage_key no es un UUID valido") from error
+        if str(storage_id) != storage_key:
+            raise ValueError("storage_key debe usar el formato UUID canonico")
+        return storage_id
 
     def _path_for(self, media_asset_id: UUID) -> Path:
         if not isinstance(media_asset_id, UUID):

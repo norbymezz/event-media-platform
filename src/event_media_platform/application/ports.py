@@ -129,6 +129,10 @@ class MediaAssetRepository(Protocol):
     def get(self, media_asset_id: UUID) -> MediaAsset | None:
         ...
 
+    def get_storage_key(self, media_asset_id: UUID) -> str | None:
+        """Return the physical storage key for an asset, if available."""
+        ...
+
     def delete(self, media_asset_id: UUID) -> None:
         """Delete an asset; succeed if it does not exist."""
         ...
@@ -255,6 +259,7 @@ class MediaNormalizationJobRepository(Protocol):
         derived_media_asset: MediaAsset,
         validation_report: NormalizationValidationReport,
         finished_at: datetime,
+        storage_key: str,
     ) -> bool:
         """Complete a job only when the supplied lease is still current.
 
@@ -262,9 +267,10 @@ class MediaNormalizationJobRepository(Protocol):
         from its original asset, and carry the same profile ID and version.
         The report must describe that exact profile version.
 
-        Implementations must persist the derived asset, its derivation and the
-        completed job atomically. Return False for an obsolete lease or a job
-        that is no longer PROCESSING. Invalid result data must raise an error.
+        Implementations must persist the derived asset, its storage key, its
+        derivation and the completed job atomically. Return False for an
+        obsolete lease or a job that is no longer PROCESSING. Invalid result
+        data must raise an error.
         """
         ...
 
