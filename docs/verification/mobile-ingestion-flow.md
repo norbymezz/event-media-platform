@@ -16,6 +16,7 @@ La prueba también comprueba que los activos originales y sus asociaciones se co
 Se verificaron:
 
 - Acceso a la interfaz desde un teléfono conectado a la misma red local.
+- Captura directa desde la cámara del teléfono mediante HTTPS, utilizando un túnel público de Cloudflare.
 - Creación y recuperación de una participación.
 - Registro de autorización para `INDIVIDUAL_DELIVERY`.
 - Presentación del formulario de carga solo después de conceder esa autorización.
@@ -28,12 +29,12 @@ Se verificaron:
 - Conservación de los activos y asociaciones de ambas participaciones.
 - Ausencia de transferencia de autorizaciones a la nueva participación.
 
-No se verificaron la captura directa desde la cámara, los códigos QR físicos ni el acceso desde redes externas o datos móviles.
+No se verificaron los códigos QR físicos ni el uso específico de datos móviles.
 
 ## 3. Entorno y configuración
 
 - Servidor Flask ejecutado en Windows.
-- Teléfono conectado a la misma red local que el servidor.
+- Teléfono conectado al servidor mediante HTTPS a través de un túnel público de Cloudflare para habilitar el acceso del navegador a la cámara.
 - Navegador móvil en modo incógnito para utilizar una identidad de navegador nueva.
 - Persistencia SQLite local.
 - Almacenamiento físico local.
@@ -123,21 +124,19 @@ La suite automatizada completa también se ejecutó: **384 pruebas aprobadas**.
 
 ## 7. Conclusiones
 
-La prueba integral confirma el funcionamiento del flujo de ingesta desde un dispositivo móvil dentro de la red local.
+La prueba integral confirma el funcionamiento del flujo de captura e ingesta desde un dispositivo móvil mediante HTTPS, utilizando un túnel público de Cloudflare.
 
 La recepción del archivo, su almacenamiento y su asociación con la participación se completan antes de mostrar la confirmación al usuario. La autorización de publicación se solicita después de la recepción y permanece independiente de la autorización de entrega individual.
 
 El reemplazo crea una participación nueva sin transferir autorizaciones ni activos. La participación anterior permanece como registro histórico y conserva su asociación con el archivo original.
 
-La prueba valida la carga de videos previamente grabados. No valida la captura directa desde la cámara ni la correspondencia temporal del video con los segmentos de la función.
+La prueba valida la captura directa desde la cámara del teléfono mediante el navegador móvil, así como la recepción y persistencia del archivo original. No valida la correspondencia temporal del video con los segmentos de la función.
 
 ## 8. Limitaciones y siguiente etapa
 
-- La carga actual utiliza archivos previamente grabados.
-- La captura directa desde el navegador y el acceso a la cámara siguen pendientes.
-- No se verificó el acceso desde redes externas ni mediante datos móviles.
+- La prueba de captura utilizó HTTPS mediante el túnel público de Cloudflare. No se confirmó si el teléfono utilizó específicamente datos móviles.
 - No se probaron códigos QR físicos.
 - La normalización, sincronización con el audio de consola y composición audiovisual pertenecen a etapas posteriores.
 - La prueba no constituye una evaluación jurídica del mecanismo de consentimiento.
 
-La carga de archivos permitió verificar la recepción y persistencia de originales. No reemplaza el objetivo posterior de capturar el video durante la función, necesario para facilitar su asociación temporal con el audio de referencia.
+La captura directa desde la cámara permitió verificar la recepción y persistencia del archivo original. La asociación temporal con el audio de referencia sigue siendo un objetivo posterior.

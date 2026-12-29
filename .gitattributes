@@ -1,0 +1,3 @@
+docs/operations/*.md text eol=lf
+docs/verification/mobile-ingestion-flow.md text eol=lf
+.gitattributes text eol=lf

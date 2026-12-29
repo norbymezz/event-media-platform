@@ -204,7 +204,7 @@ La clave secreta y el identificador de función deben mantenerse estables entre 
 
 Se realizaron pruebas funcionales desde dos teléfonos y dos mesas diferentes, conectados a la misma red local.
 
-El acceso desde redes externas y mediante datos móviles todavía no fue verificado; se contempla como una etapa posterior.
+La captura directa desde la cámara se verificó desde un teléfono mediante HTTPS proporcionado por un túnel público de Cloudflare. No se confirmó si se utilizaron datos móviles.
 
 Se verificaron:
 
@@ -270,19 +270,14 @@ Resultado: **4 de 4 casos correctos**.
 
 ## Próximas tareas
 
-### Captura e ingesta
-
-1. Implementar la captura de video desde el navegador y el acceso a la cámara.
-2. Verificar el acceso desde redes externas y mediante datos móviles.
-
 ### Operación
 
-3. Definir e implementar una operación controlada de limpieza y reinicio de datos de prueba. Su alcance debe contemplar participaciones, autorizaciones y revocaciones, activos audiovisuales, trabajos de normalización y archivos físicos asociados. También debe definirse qué configuración se conserva.
-4. Implementar la generación, administración e impresión de códigos QR físicos.
+1. Definir e implementar una operación controlada de limpieza y reinicio de datos de prueba. Su alcance debe contemplar participaciones, autorizaciones y revocaciones, activos audiovisuales, trabajos de normalización y archivos físicos asociados. También debe definirse qué configuración se conserva.
+2. Implementar la generación, administración e impresión de códigos QR físicos.
 
 ### Procesamiento audiovisual
 
-5. Implementar la persistencia de perfiles de normalización y sus versiones.
-6. Implementar el adaptador de normalización mediante FFmpeg y el worker de ejecución de trabajos.
-7. Definir la política que habilita los activos derivados para entrega, composición y publicación.
-8. Implementar la sincronización audiovisual y la composición de producciones individuales.
+3. Implementar la persistencia de perfiles de normalización y sus versiones.
+4. Implementar el adaptador de normalización mediante FFmpeg y el worker de ejecución de trabajos.
+5. Definir la política que habilita los activos derivados para entrega, composición y publicación.
+6. Implementar la sincronización audiovisual y la composición de producciones individuales.
