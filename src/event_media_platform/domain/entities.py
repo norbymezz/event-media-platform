@@ -715,3 +715,262 @@ class MediaNormalizationResult:
             raise ValueError(
                 "una ejecución fallida no puede tener validation_report"
             )
+
+
+class MediaNormalizationJobStatus(str, Enum):
+    """Estados persistentes del ciclo de vida de una normalización."""
+
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    FAILED = "FAILED"
+    COMPLETED = "COMPLETED"
+
+
+@dataclass(frozen=True, slots=True)
+class MediaNormalizationJob:
+    """Representa una operación de normalización para un perfil versionado.
+
+    La identidad lógica del trabajo está determinada por el activo original
+    y la versión del perfil. El identificador del derivado se reserva desde
+    la creación y permanece estable durante todos los reintentos.
+
+    El lease identifica una reclamación concreta. Su validación frente a la
+    ejecución vigente corresponde al repositorio, no a esta entidad.
+    """
+
+    id: UUID
+    original_media_asset_id: UUID
+    profile_id: str
+    profile_version: str
+    derived_media_asset_id: UUID
+    status: MediaNormalizationJobStatus
+    attempt_count: int
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    lease_token: UUID | None = None
+    lease_expires_at: datetime | None = None
+    failure_reason: str | None = None
+    validation_report: NormalizationValidationReport | None = None
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("id", self.id),
+            ("original_media_asset_id", self.original_media_asset_id),
+            ("derived_media_asset_id", self.derived_media_asset_id),
+        ):
+            if not isinstance(value, UUID):
+                raise TypeError(f"{name} debe ser UUID")
+
+        if self.original_media_asset_id == self.derived_media_asset_id:
+            raise ValueError(
+                "el activo derivado debe ser distinto del original"
+            )
+
+        for name, value in (
+            ("profile_id", self.profile_id),
+            ("profile_version", self.profile_version),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"{name} debe ser un texto")
+
+            if not value.strip():
+                raise ValueError(f"{name} no puede estar vacío")
+
+        if not isinstance(self.status, MediaNormalizationJobStatus):
+            raise TypeError(
+                "status debe ser MediaNormalizationJobStatus"
+            )
+
+        if (
+            isinstance(self.attempt_count, bool)
+            or not isinstance(self.attempt_count, int)
+        ):
+            raise TypeError("attempt_count debe ser un entero")
+
+        if self.attempt_count < 0:
+            raise ValueError("attempt_count no puede ser negativo")
+
+        for name, value in (
+            ("created_at", self.created_at),
+            ("updated_at", self.updated_at),
+            ("started_at", self.started_at),
+            ("finished_at", self.finished_at),
+            ("lease_expires_at", self.lease_expires_at),
+        ):
+            if value is not None:
+                if (
+                    not isinstance(value, datetime)
+                    or value.tzinfo is None
+                    or value.utcoffset() is None
+                ):
+                    raise ValueError(
+                        f"{name} debe ser datetime con zona horaria"
+                    )
+
+        if self.updated_at < self.created_at:
+            raise ValueError(
+                "updated_at no puede ser anterior a created_at"
+            )
+
+        if self.started_at is not None:
+            if self.started_at < self.created_at:
+                raise ValueError(
+                    "started_at no puede ser anterior a created_at"
+                )
+
+        if self.finished_at is not None:
+            if self.started_at is None:
+                raise ValueError(
+                    "finished_at requiere started_at"
+                )
+
+            if self.finished_at < self.started_at:
+                raise ValueError(
+                    "finished_at no puede ser anterior a started_at"
+                )
+
+            if self.updated_at < self.finished_at:
+                raise ValueError(
+                    "updated_at no puede ser anterior a finished_at"
+                )
+
+        if self.lease_token is not None:
+            if not isinstance(self.lease_token, UUID):
+                raise TypeError("lease_token debe ser UUID o None")
+
+        if self.failure_reason is not None:
+            if not isinstance(self.failure_reason, str):
+                raise TypeError(
+                    "failure_reason debe ser un texto o None"
+                )
+
+            if not self.failure_reason.strip():
+                raise ValueError(
+                    "failure_reason no puede estar vacío"
+                )
+
+        if (
+            self.validation_report is not None
+            and not isinstance(
+                self.validation_report,
+                NormalizationValidationReport,
+            )
+        ):
+            raise TypeError(
+                "validation_report debe ser "
+                "NormalizationValidationReport o None"
+            )
+
+        if self.status == MediaNormalizationJobStatus.PENDING:
+            if self.attempt_count != 0:
+                raise ValueError(
+                    "PENDING requiere attempt_count igual a cero"
+                )
+
+            if any(
+                value is not None
+                for value in (
+                    self.started_at,
+                    self.finished_at,
+                    self.lease_token,
+                    self.lease_expires_at,
+                    self.failure_reason,
+                    self.validation_report,
+                )
+            ):
+                raise ValueError(
+                    "PENDING no admite datos de ejecución"
+                )
+
+        elif self.status == MediaNormalizationJobStatus.PROCESSING:
+            if self.attempt_count < 1:
+                raise ValueError(
+                    "PROCESSING requiere al menos un intento"
+                )
+
+            if self.started_at is None:
+                raise ValueError(
+                    "PROCESSING requiere started_at"
+                )
+
+            if self.finished_at is not None:
+                raise ValueError(
+                    "PROCESSING no admite finished_at"
+                )
+
+            if self.lease_token is None or self.lease_expires_at is None:
+                raise ValueError(
+                    "PROCESSING requiere lease_token y lease_expires_at"
+                )
+
+            if self.updated_at < self.started_at:
+                raise ValueError(
+                    "updated_at no puede ser anterior a started_at"
+                )
+
+            if self.lease_expires_at <= self.updated_at:
+                raise ValueError(
+                    "lease_expires_at debe ser posterior a updated_at"
+                )
+
+            if (
+                self.failure_reason is not None
+                or self.validation_report is not None
+            ):
+                raise ValueError(
+                    "PROCESSING no admite failure_reason ni informe"
+                )
+
+        elif self.status == MediaNormalizationJobStatus.FAILED:
+            if self.attempt_count < 1:
+                raise ValueError(
+                    "FAILED requiere al menos un intento"
+                )
+
+            if self.started_at is None or self.finished_at is None:
+                raise ValueError(
+                    "FAILED requiere started_at y finished_at"
+                )
+
+            if self.lease_token is not None or self.lease_expires_at is not None:
+                raise ValueError(
+                    "FAILED no puede conservar un lease"
+                )
+
+            if self.failure_reason is None:
+                raise ValueError(
+                    "FAILED requiere failure_reason"
+                )
+
+            if self.validation_report is not None:
+                raise ValueError(
+                    "FAILED no puede tener validation_report"
+                )
+
+        elif self.status == MediaNormalizationJobStatus.COMPLETED:
+            if self.attempt_count < 1:
+                raise ValueError(
+                    "COMPLETED requiere al menos un intento"
+                )
+
+            if self.started_at is None or self.finished_at is None:
+                raise ValueError(
+                    "COMPLETED requiere started_at y finished_at"
+                )
+
+            if self.lease_token is not None or self.lease_expires_at is not None:
+                raise ValueError(
+                    "COMPLETED no puede conservar un lease"
+                )
+
+            if self.failure_reason is not None:
+                raise ValueError(
+                    "COMPLETED no admite failure_reason"
+                )
+
+            if self.validation_report is None:
+                raise ValueError(
+                    "COMPLETED requiere validation_report"
+                )

@@ -173,8 +173,140 @@ class SQLiteDatabaseTests(unittest.TestCase):
                 "media_assets",
                 "media_asset_derivations",
                 "participation_media_assets",
+                "media_normalization_jobs",
             }.issubset(tables)
         )
+
+    def test_media_normalization_jobs_constraints_and_initialize_preserves_data(self):
+        created_at = "2030-01-01T12:00:00+00:00"
+        original_id = str(uuid4())
+        job_id = str(uuid4())
+        derived_id = str(uuid4())
+
+        with closing(self.database.connect()) as connection:
+            connection.execute(
+                "INSERT INTO media_assets "
+                "(id, provenance, created_at) VALUES (?, ?, ?)",
+                (original_id, "SPECTATOR_UPLOAD", created_at),
+            )
+
+            def insert_job(
+                *,
+                job_id_value=None,
+                original_id_value=original_id,
+                profile_id_value="CANONICAL_VIDEO",
+                profile_version_value="1.0",
+                derived_id_value=None,
+                status_value="PENDING",
+                attempt_count_value=0,
+                started_at_value=None,
+                finished_at_value=None,
+                lease_token_value=None,
+                lease_expires_at_value=None,
+                failure_reason_value=None,
+                report_value=None,
+            ):
+                connection.execute(
+                    "INSERT INTO media_normalization_jobs ("
+                    "id, original_media_asset_id, profile_id, profile_version, "
+                    "derived_media_asset_id, status, attempt_count, created_at, "
+                    "updated_at, started_at, finished_at, lease_token, "
+                    "lease_expires_at, failure_reason, validation_report_json"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        job_id_value or str(uuid4()),
+                        original_id_value,
+                        profile_id_value,
+                        profile_version_value,
+                        derived_id_value or str(uuid4()),
+                        status_value,
+                        attempt_count_value,
+                        created_at,
+                        created_at,
+                        started_at_value,
+                        finished_at_value,
+                        lease_token_value,
+                        lease_expires_at_value,
+                        failure_reason_value,
+                        report_value,
+                    ),
+                )
+
+            insert_job(job_id_value=job_id, derived_id_value=derived_id)
+            connection.commit()
+
+            self.database.initialize()
+
+            persisted = connection.execute(
+                "SELECT id, derived_media_asset_id "
+                "FROM media_normalization_jobs WHERE id = ?",
+                (job_id,),
+            ).fetchone()
+            self.assertIsNotNone(persisted)
+            self.assertEqual(persisted["derived_media_asset_id"], derived_id)
+
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(media_normalization_jobs)"
+                )
+            }
+            self.assertTrue({
+                "id", "original_media_asset_id", "profile_id",
+                "profile_version", "derived_media_asset_id", "status",
+                "attempt_count", "created_at", "updated_at", "started_at",
+                "finished_at", "lease_token", "lease_expires_at",
+                "failure_reason", "validation_report_json",
+            }.issubset(columns))
+
+            indexes = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA index_list(media_normalization_jobs)"
+                )
+            }
+            self.assertIn("ix_media_normalization_jobs_status", indexes)
+            self.assertIn("ix_media_normalization_jobs_lease", indexes)
+
+            foreign_keys = connection.execute(
+                "PRAGMA foreign_key_list(media_normalization_jobs)"
+            ).fetchall()
+            self.assertTrue(any(
+                row["table"] == "media_assets"
+                and row["from"] == "original_media_asset_id"
+                and row["to"] == "id"
+                for row in foreign_keys
+            ))
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                insert_job(derived_id_value=str(uuid4()))
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                insert_job(
+                    profile_version_value="2.0",
+                    derived_id_value=derived_id,
+                )
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                insert_job(
+                    profile_id_value="SELF_REFERENCE",
+                    derived_id_value=original_id,
+                )
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                insert_job(
+                    original_id_value=str(uuid4()),
+                    profile_id_value="UNKNOWN_ORIGINAL",
+                    derived_id_value=str(uuid4()),
+                )
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                insert_job(
+                    profile_id_value="INVALID_STATE",
+                    status_value="PROCESSING",
+                    attempt_count_value=1,
+                    derived_id_value=str(uuid4()),
+                )
 
     def test_each_connection_enables_foreign_keys_and_busy_timeout(self):
         connection = self.database.connect()

@@ -6,6 +6,9 @@ from event_media_platform.domain.entities import (
     Authorization,
     MediaAsset,
     MediaTechnicalMetadata,
+    NormalizationCheck,
+    NormalizationCheckStatus,
+    NormalizationValidationReport,
     Participation,
     VideoStreamMetadata,
 )
@@ -153,6 +156,58 @@ def media_technical_metadata_from_dict(
             audio_stream_metadata_from_dict(audio_data)
             if audio_data is not None
             else None
+        ),
+    )
+
+
+def normalization_check_to_dict(
+    check: NormalizationCheck,
+) -> dict:
+    """Convierte una comprobacion de normalizacion a tipos JSON."""
+    return {
+        "criterion_id": check.criterion_id,
+        "status": check.status.value,
+        "expected": check.expected,
+        "observed": check.observed,
+        "reason": check.reason,
+    }
+
+
+def normalization_check_from_dict(data: dict) -> NormalizationCheck:
+    """Reconstruye una comprobacion de normalizacion desde datos JSON."""
+    return NormalizationCheck(
+        criterion_id=data["criterion_id"],
+        status=NormalizationCheckStatus(data["status"]),
+        expected=data.get("expected"),
+        observed=data.get("observed"),
+        reason=data.get("reason"),
+    )
+
+
+def normalization_validation_report_to_dict(
+    report: NormalizationValidationReport,
+) -> dict:
+    """Serializa el informe; su estado agregado se calcula al reconstruirlo."""
+    return {
+        "profile_id": report.profile_id,
+        "profile_version": report.profile_version,
+        "checks": [
+            normalization_check_to_dict(check)
+            for check in report.checks
+        ],
+    }
+
+
+def normalization_validation_report_from_dict(
+    data: dict,
+) -> NormalizationValidationReport:
+    """Reconstruye el informe a partir de sus comprobaciones completas."""
+    return NormalizationValidationReport(
+        profile_id=data["profile_id"],
+        profile_version=data["profile_version"],
+        checks=tuple(
+            normalization_check_from_dict(check)
+            for check in data["checks"]
         ),
     )
 

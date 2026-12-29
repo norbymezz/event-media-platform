@@ -9,6 +9,10 @@ from event_media_platform.domain.entities import (
     Authorization,
     MediaAsset,
     MediaTechnicalMetadata,
+    NormalizationCheck,
+    NormalizationCheckStatus,
+    NormalizationValidationReport,
+    NormalizationValidationStatus,
     Participation,
     VideoStreamMetadata,
 )
@@ -17,6 +21,10 @@ from event_media_platform.infrastructure.serialization import (
     authorization_to_dict,
     media_asset_from_dict,
     media_asset_to_dict,
+    normalization_check_from_dict,
+    normalization_check_to_dict,
+    normalization_validation_report_from_dict,
+    normalization_validation_report_to_dict,
     participation_from_dict,
     participation_to_dict,
     video_stream_metadata_from_dict,
@@ -433,6 +441,123 @@ class TestSerialization(unittest.TestCase):
             restored.sample_aspect_ratio_denominator
         )
         self.assertEqual(restored.display_rotation_degrees, 0)
+
+    def test_normalization_check_round_trip(self):
+        check = NormalizationCheck(
+            criterion_id="VIDEO_CODEC",
+            status=NormalizationCheckStatus.INDETERMINATE,
+            expected="h264",
+            observed=None,
+            reason="No se pudo determinar el codec.",
+        )
+
+        serialized = normalization_check_to_dict(check)
+        restored = normalization_check_from_dict(
+            json.loads(json.dumps(serialized))
+        )
+
+        self.assertEqual(restored, check)
+        self.assertEqual(serialized["status"], "INDETERMINATE")
+
+    def test_normalization_validation_report_round_trip(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                NormalizationCheck(
+                    criterion_id="VIDEO_CODEC",
+                    status=NormalizationCheckStatus.PASS,
+                    expected="h264",
+                    observed="h264",
+                ),
+                NormalizationCheck(
+                    criterion_id="PIXEL_FORMAT",
+                    status=NormalizationCheckStatus.FAIL,
+                    expected="yuv420p",
+                    observed="yuv422p",
+                    reason="El formato no coincide con el perfil.",
+                ),
+                NormalizationCheck(
+                    criterion_id="AUDIO_SAMPLE_RATE",
+                    status=NormalizationCheckStatus.NOT_APPLICABLE,
+                    expected=None,
+                    observed=None,
+                    reason="No corresponde a este flujo.",
+                ),
+            ),
+        )
+
+        serialized = normalization_validation_report_to_dict(report)
+
+        self.assertNotIn("status", serialized)
+        self.assertEqual(len(serialized["checks"]), 3)
+
+        restored = normalization_validation_report_from_dict(
+            json.loads(json.dumps(serialized))
+        )
+
+        self.assertEqual(restored, report)
+        self.assertEqual(
+            restored.status,
+            NormalizationValidationStatus.NON_COMPLIANT,
+        )
+
+    def test_normalization_report_recalculates_indeterminate_status(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                NormalizationCheck(
+                    criterion_id="VIDEO_CODEC",
+                    status=NormalizationCheckStatus.PASS,
+                ),
+                NormalizationCheck(
+                    criterion_id="AUDIO_CODEC",
+                    status=NormalizationCheckStatus.INDETERMINATE,
+                    reason="No se pudo inspeccionar el audio.",
+                ),
+            ),
+        )
+
+        restored = normalization_validation_report_from_dict(
+            json.loads(
+                json.dumps(normalization_validation_report_to_dict(report))
+            )
+        )
+
+        self.assertEqual(
+            restored.status,
+            NormalizationValidationStatus.INDETERMINATE,
+        )
+
+    def test_normalization_report_recalculates_compliant_status(self):
+        report = NormalizationValidationReport(
+            profile_id="CANONICAL_VIDEO",
+            profile_version="1.0",
+            checks=(
+                NormalizationCheck(
+                    criterion_id="VIDEO_CODEC",
+                    status=NormalizationCheckStatus.PASS,
+                ),
+                NormalizationCheck(
+                    criterion_id="AUDIO_CODEC",
+                    status=NormalizationCheckStatus.NOT_APPLICABLE,
+                    reason="El perfil no exige audio.",
+                ),
+            ),
+        )
+
+        restored = normalization_validation_report_from_dict(
+            json.loads(
+                json.dumps(normalization_validation_report_to_dict(report))
+            )
+        )
+
+        self.assertEqual(
+            restored.status,
+            NormalizationValidationStatus.COMPLIANT,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,10 +1,12 @@
-from typing import BinaryIO, Protocol
+from typing import BinaryIO, Protocol, runtime_checkable
 from uuid import UUID
 from datetime import datetime
 
 from event_media_platform.domain.entities import (
     Authorization,
     MediaAsset,
+    MediaNormalizationJob,
+    NormalizationValidationReport,
     NormalizationExecutionResult,
     NormalizationProfile,
     Participation,
@@ -195,4 +197,87 @@ class MediaContentValidator(Protocol):
 
     def validate_stream(self, source: BinaryIO) -> None:
         """Valida un flujo binario consumiéndolo por bloques."""
+        ...
+
+@runtime_checkable
+class MediaNormalizationJobRepository(Protocol):
+    """Persistence contract for versioned media normalization jobs.
+
+    A job is uniquely identified by its original asset and profile version.
+    Implementations must make identity creation and lease transitions atomic.
+    """
+
+    def create_if_absent(
+        self,
+        job: MediaNormalizationJob,
+    ) -> MediaNormalizationJob:
+        """Create a new PENDING job or return the existing logical job.
+
+        The supplied job must be new (PENDING, with zero attempts). When an
+        identity already exists, its persisted job and reserved derived asset
+        identifier are returned unchanged.
+        """
+        ...
+
+    def get(self, job_id: UUID) -> MediaNormalizationJob | None:
+        """Return a job by identifier, or None when it does not exist."""
+        ...
+
+    def get_by_identity(
+        self,
+        original_media_asset_id: UUID,
+        profile_id: str,
+        profile_version: str,
+    ) -> MediaNormalizationJob | None:
+        """Return the job for an original asset and exact profile version."""
+        ...
+
+    def claim(
+        self,
+        job_id: UUID,
+        lease_token: UUID,
+        claimed_at: datetime,
+        lease_expires_at: datetime,
+    ) -> MediaNormalizationJob | None:
+        """Claim an eligible job and return its updated state.
+
+        PENDING and FAILED jobs are eligible. PROCESSING jobs are eligible only
+        when their current lease has expired at claimed_at. A successful claim
+        increments attempt_count and replaces the lease token. Otherwise,
+        return None without changing the job.
+        """
+        ...
+
+    def complete(
+        self,
+        job_id: UUID,
+        lease_token: UUID,
+        derived_media_asset: MediaAsset,
+        validation_report: NormalizationValidationReport,
+        finished_at: datetime,
+    ) -> bool:
+        """Complete a job only when the supplied lease is still current.
+
+        The derived asset must use the identifier reserved by the job, derive
+        from its original asset, and carry the same profile ID and version.
+        The report must describe that exact profile version.
+
+        Implementations must persist the derived asset, its derivation and the
+        completed job atomically. Return False for an obsolete lease or a job
+        that is no longer PROCESSING. Invalid result data must raise an error.
+        """
+        ...
+
+    def fail(
+        self,
+        job_id: UUID,
+        lease_token: UUID,
+        failure_reason: str,
+        finished_at: datetime,
+    ) -> bool:
+        """Fail a job only when the supplied lease is still current.
+
+        Release the lease and record the failure. Return False for an obsolete
+        lease or a job that is no longer PROCESSING.
+        """
         ...

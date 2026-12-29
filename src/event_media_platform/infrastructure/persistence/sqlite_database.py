@@ -147,6 +147,81 @@ CREATE TABLE IF NOT EXISTS participation_media_assets (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS media_normalization_jobs (
+    id TEXT PRIMARY KEY,
+    original_media_asset_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL CHECK (length(trim(profile_id)) > 0),
+    profile_version TEXT NOT NULL CHECK (length(trim(profile_version)) > 0),
+    derived_media_asset_id TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (
+        status IN ('PENDING', 'PROCESSING', 'FAILED', 'COMPLETED')
+    ),
+    attempt_count INTEGER NOT NULL CHECK (attempt_count >= 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    lease_token TEXT,
+    lease_expires_at TEXT,
+    failure_reason TEXT,
+    validation_report_json TEXT,
+    CONSTRAINT uq_media_normalization_job_identity UNIQUE (
+        original_media_asset_id, profile_id, profile_version
+    ),
+    CONSTRAINT ck_media_normalization_job_distinct_assets CHECK (
+        derived_media_asset_id <> original_media_asset_id
+    ),
+    CONSTRAINT fk_media_normalization_job_original
+        FOREIGN KEY (original_media_asset_id)
+        REFERENCES media_assets(id)
+        ON DELETE RESTRICT,
+    CONSTRAINT ck_media_normalization_job_state CHECK (
+        (
+            status = 'PENDING'
+            AND attempt_count = 0
+            AND started_at IS NULL
+            AND finished_at IS NULL
+            AND lease_token IS NULL
+            AND lease_expires_at IS NULL
+            AND failure_reason IS NULL
+            AND validation_report_json IS NULL
+        ) OR (
+            status = 'PROCESSING'
+            AND attempt_count >= 1
+            AND started_at IS NOT NULL
+            AND finished_at IS NULL
+            AND lease_token IS NOT NULL
+            AND lease_expires_at IS NOT NULL
+            AND failure_reason IS NULL
+            AND validation_report_json IS NULL
+        ) OR (
+            status = 'FAILED'
+            AND attempt_count >= 1
+            AND started_at IS NOT NULL
+            AND finished_at IS NOT NULL
+            AND lease_token IS NULL
+            AND lease_expires_at IS NULL
+            AND failure_reason IS NOT NULL
+            AND validation_report_json IS NULL
+        ) OR (
+            status = 'COMPLETED'
+            AND attempt_count >= 1
+            AND started_at IS NOT NULL
+            AND finished_at IS NOT NULL
+            AND lease_token IS NULL
+            AND lease_expires_at IS NULL
+            AND failure_reason IS NULL
+            AND validation_report_json IS NOT NULL
+        )
+    )
+);
+
+CREATE INDEX IF NOT EXISTS ix_media_normalization_jobs_status
+    ON media_normalization_jobs (status);
+
+CREATE INDEX IF NOT EXISTS ix_media_normalization_jobs_lease
+    ON media_normalization_jobs (status, lease_expires_at);
+
 CREATE INDEX IF NOT EXISTS
     ix_participation_media_assets_media_asset
 ON participation_media_assets (media_asset_id);
