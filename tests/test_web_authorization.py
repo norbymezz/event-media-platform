@@ -20,6 +20,19 @@ from event_media_platform.infrastructure.persistence.sqlite_participation_reposi
 from event_media_platform.presentation.web.app import create_app
 
 
+class FakeParticipationMediaRepository:
+    """Expose persisted media associations to authorization endpoint tests."""
+
+    def __init__(self):
+        self.associations = {}
+
+    def list_media_asset_ids(self, participation_id):
+        return list(self.associations.get(participation_id, []))
+
+    def associate(self, participation_id, media_asset_id):
+        self.associations.setdefault(participation_id, []).append(media_asset_id)
+
+
 class WebAuthorizationTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -31,6 +44,7 @@ class WebAuthorizationTests(unittest.TestCase):
         self.functions = SQLiteFunctionRepository(self.database)
         self.participations = SQLiteParticipationRepository(self.database)
         self.authorizations = SQLiteAuthorizationRepository(self.database)
+        self.participation_media = FakeParticipationMediaRepository()
 
         self.function_id = uuid4()
         self.table_reference = "Mesa 1"
@@ -50,6 +64,7 @@ class WebAuthorizationTests(unittest.TestCase):
             authorizations=self.authorizations,
             active_function_id=self.function_id,
             secret_key="test-secret-key",
+            participation_media=self.participation_media,
         )
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()
@@ -92,6 +107,10 @@ class WebAuthorizationTests(unittest.TestCase):
         self.assertIsNotNone(participation)
         return participation, token
 
+    def record_received_media(self, participation):
+        """Represent a successfully persisted original and its association."""
+        self.participation_media.associate(participation.id, uuid4())
+
     def submit_decision(
         self,
         participation,
@@ -109,7 +128,7 @@ class WebAuthorizationTests(unittest.TestCase):
             },
         )
 
-    def test_new_participation_shows_two_independent_undecided_purposes(self):
+    def test_new_participation_requests_only_individual_delivery(self):
         response = self.client.post(
             f"/mesa/{self.table_reference}/participar",
             data={"csrf_token": self.csrf_token()},
@@ -117,10 +136,31 @@ class WebAuthorizationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Entrega individual del video", response.data)
-        self.assertIn(b"Publicaci", response.data)
-        self.assertEqual(
-            response.data.count(b"Sin decisi"),
-            2,
+        self.assertNotIn(b"Publicaci", response.data)
+        self.assertEqual(response.data.count(b"Sin decisi"), 1)
+
+    def test_granted_delivery_is_displayed_without_redundant_controls(self):
+        """Verify the granted state is shown without redundant consent actions."""
+        participation, token = self.create_current_participation()
+
+        response = self.submit_decision(
+            participation,
+            token,
+            "INDIVIDUAL_DELIVERY",
+            "grant",
+        )
+        self.assertEqual(response.status_code, 302)
+
+        page = self.client.get(f"/mesa/{self.table_reference}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Entrega individual autorizada.", page.data)
+        self.assertIn(
+            f"Referencia de participaci\u00f3n: {participation.id}".encode("utf-8"),
+            page.data,
+        )
+        self.assertNotIn(
+            b"/autorizaciones/INDIVIDUAL_DELIVERY",
+            page.data,
         )
 
     def test_grant_and_deny_are_recorded_independently(self):
@@ -134,6 +174,7 @@ class WebAuthorizationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
+        self.record_received_media(participation)
         response = self.submit_decision(
             participation,
             token,
@@ -160,6 +201,7 @@ class WebAuthorizationTests(unittest.TestCase):
 
     def test_latest_decision_is_displayed_and_prevails(self):
         participation, token = self.create_current_participation()
+        self.record_received_media(participation)
 
         self.submit_decision(
             participation,
@@ -189,6 +231,22 @@ class WebAuthorizationTests(unittest.TestCase):
 
         self.assertEqual(len(publication), 2)
         self.assertFalse(publication[-1].granted)
+
+    def test_publication_authorization_is_rejected_before_video_receipt(self):
+        participation, token = self.create_current_participation()
+
+        response = self.submit_decision(
+            participation,
+            token,
+            "PUBLICATION",
+            "grant",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.authorizations.get_by_participation(participation.id),
+            [],
+        )
 
     def test_authorization_requires_csrf(self):
         participation, _ = self.create_current_participation()
@@ -281,6 +339,10 @@ class WebAuthorizationTests(unittest.TestCase):
             data={"csrf_token": token},
         )
         self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            f"Referencia anterior: {participation.id}".encode("ascii"),
+            response.data,
+        )
 
         replacement = self.participations.find_current(
             self.browser_reference(),
@@ -290,6 +352,10 @@ class WebAuthorizationTests(unittest.TestCase):
 
         self.assertIsNotNone(replacement)
         self.assertNotEqual(replacement.id, participation.id)
+        self.assertIn(
+            f"Referencia nueva: {replacement.id}".encode("ascii"),
+            response.data,
+        )
 
         self.assertEqual(
             len(
@@ -303,6 +369,10 @@ class WebAuthorizationTests(unittest.TestCase):
             self.authorizations.get_by_participation(
                 replacement.id
             ),
+            [],
+        )
+        self.assertEqual(
+            self.participation_media.list_media_asset_ids(replacement.id),
             [],
         )
 

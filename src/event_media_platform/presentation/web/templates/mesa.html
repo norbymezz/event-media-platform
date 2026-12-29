@@ -4,6 +4,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Participación - {{ table_reference }}</title>
+    <style>
+        .stage {
+            margin: 1rem 0;
+            padding: 1rem;
+            border-radius: 0.5rem;
+        }
+        .stage--consent { background: #eef6ff; }
+        .stage--upload { background: #f1f7ff; }
+        .stage--received { background: #eef8f0; }
+        .stage--replacement { background: #f7f7f7; }
+    </style>
 </head>
 <body>
     <main>
@@ -16,49 +27,89 @@
         {% endwith %}
 
         {% if current %}
-            <p>Este navegador ya tiene una participación vigente en esta mesa.</p>
-            <p>Podés conservarla o reemplazarla por una nueva.</p>
+            <p>Hay una participación vigente para esta mesa y este navegador.</p>
+            <p>Referencia de participación: {{ current.id }}</p>
 
-            <form method="post" action="{{ url_for('replace_participation', participation_id=current.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit">Confirmar reemplazo</button>
-            </form>
+            {% if has_received_media %}
+                <section class="stage stage--received" aria-labelledby="received-heading">
+                    <h2 id="received-heading">Video recibido</h2>
+                    <p>El video quedó almacenado y asociado a tu participación.</p>
+                    <p>Ahora podés decidir si autorizás su publicación pública.</p>
+                    {% with participation=current %}
+                        {% include "authorization_controls.html" %}
+                    {% endwith %}
+                </section>
+            {% elif authorization_status.get("INDIVIDUAL_DELIVERY") is sameas true %}
+                <section class="stage stage--upload" aria-labelledby="upload-heading">
+                    <h2 id="upload-heading">Enviar video</h2>
+                    <p>La entrega individual está autorizada. Seleccioná un video para enviarlo.</p>
+
+                    {% if media_ingestion_enabled %}
+                        <form
+                            id="video-upload-form"
+                            method="post"
+                            enctype="multipart/form-data"
+                            action="{{ url_for('upload_participation_media', participation_id=current.id) }}"
+                        >
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <label for="video-file">Video</label>
+                            <input
+                                id="video-file"
+                                type="file"
+                                name="file"
+                                accept="video/*"
+                                required
+                            >
+                            <button id="video-upload-button" type="submit">Enviar video</button>
+                            <p id="upload-status" role="status" aria-live="polite"></p>
+                        </form>
+                        <script>
+                            // Evita envíos repetidos y comunica el estado real de espera.
+                            document.getElementById("video-upload-form").addEventListener("submit", function () {
+                                const button = document.getElementById("video-upload-button");
+                                const status = document.getElementById("upload-status");
+                                button.disabled = true;
+                                button.textContent = "Subiendo…";
+                                status.textContent = "El video se está enviando. No cierres esta página.";
+                            });
+                        </script>
+                    {% else %}
+                        <p>La recepción de videos todavía no está disponible.</p>
+                    {% endif %}
+
+                    <p>Entrega individual autorizada.</p>
+                </section>
+            {% else %}
+                <section class="stage stage--consent" aria-labelledby="consent-heading">
+                    <h2 id="consent-heading">Autorización de entrega individual</h2>
+                    <p>Para enviar un video, primero tenés que autorizar su entrega individual.</p>
+                    {% with participation=current %}
+                        {% include "authorization_controls.html" %}
+                    {% endwith %}
+                </section>
+            {% endif %}
 
             <hr>
-            <h2>Autorizaciones de esta participación</h2>
-            {% with participation=current %}{% include "authorization_controls.html" %}{% endwith %}
-
-            {% if authorization_status.get("INDIVIDUAL_DELIVERY") is sameas true %}
-                <hr>
-                <h2>Enviar video</h2>
-                {% if media_ingestion_enabled %}
-                    <p>Seleccioná un video de tu teléfono para enviarlo.</p>
-                    <form
-                        method="post"
-                        enctype="multipart/form-data"
-                        action="{{ url_for('upload_participation_media', participation_id=current.id) }}"
-                    >
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <label for="video-file">Video</label>
-                        <input
-                            id="video-file"
-                            type="file"
-                            name="file"
-                            accept="video/*"
-                            required
-                        >
-                        <button type="submit">Enviar video</button>
-                    </form>
-                {% else %}
-                    <p>La recepción de videos todavía no está disponible.</p>
-                {% endif %}
-            {% endif %}
+            <section class="stage stage--replacement" aria-labelledby="replacement-heading">
+                <h2 id="replacement-heading">Reemplazar participación</h2>
+                <p>
+                    Esto creará una participación nueva. La participación anterior
+                    y cualquier video recibido quedarán conservados como historial.
+                </p>
+                <form method="post" action="{{ url_for('replace_participation', participation_id=current.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit">Confirmar reemplazo</button>
+                </form>
+            </section>
         {% else %}
-            <p>Podés iniciar tu participación desde esta mesa.</p>
-            <form method="post" action="{{ url_for('create_participation', table_reference=table_reference) }}">
+            <section class="stage stage--consent" aria-labelledby="start-heading">
+                <h2 id="start-heading">Iniciar participación</h2>
+                <p>Podés iniciar tu participación desde esta mesa.</p>
+                <form method="post" action="{{ url_for('create_participation', table_reference=table_reference) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit">Participar</button>
-            </form>
+                    <button type="submit">Participar</button>
+                </form>
+            </section>
         {% endif %}
     </main>
 </body>

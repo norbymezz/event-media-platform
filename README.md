@@ -219,8 +219,9 @@ Se verificaron:
 - La recuperación de los estados vigentes después de recargar la página.
 
 El detalle de la prueba de autorizaciones se encuentra en `docs/verification/mobile-authorization-flow.md`.
+La prueba integral de ingesta y reemplazo desde un dispositivo móvil se documenta en `docs/verification/mobile-ingestion-flow.md`.
 
-La prueba no incluyó el uso de códigos QR físicos. Tampoco constituye una validación definitiva de la experiencia de reemplazo de participaciones ni una evaluación jurídica del mecanismo de consentimiento.
+Ninguna de las dos pruebas incluyó el uso de códigos QR físicos. La prueba integral posterior verificó el reemplazo de participaciones, pero ninguna de las pruebas constituye una evaluación jurídica del mecanismo de consentimiento.
 
 ### Códigos QR
 
@@ -245,7 +246,7 @@ FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema
 
 ## Verificación automatizada
 
-Última ejecución de la suite automatizada: **382 pruebas aprobadas**.
+Última ejecución de la suite automatizada: **384 pruebas aprobadas**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
@@ -271,19 +272,17 @@ Resultado: **4 de 4 casos correctos**.
 
 ### Captura e ingesta
 
-1. Completar la verificación integral de la carga desde dispositivos móviles, incluida la integridad de los archivos y su asociación con las participaciones.
-2. Implementar la captura de video desde el navegador y el acceso a la cámara.
-3. Verificar el acceso desde redes externas y mediante datos móviles.
-4. Revisar la experiencia de conflicto y reemplazo de participaciones.
+1. Implementar la captura de video desde el navegador y el acceso a la cámara.
+2. Verificar el acceso desde redes externas y mediante datos móviles.
 
 ### Operación
 
-5. Definir e implementar una operación controlada de limpieza y reinicio de datos de prueba. Su alcance debe contemplar participaciones, autorizaciones y revocaciones, activos audiovisuales, trabajos de normalización y archivos físicos asociados. También debe definirse qué configuración se conserva.
-6. Implementar la generación, administración e impresión de códigos QR físicos.
+3. Definir e implementar una operación controlada de limpieza y reinicio de datos de prueba. Su alcance debe contemplar participaciones, autorizaciones y revocaciones, activos audiovisuales, trabajos de normalización y archivos físicos asociados. También debe definirse qué configuración se conserva.
+4. Implementar la generación, administración e impresión de códigos QR físicos.
 
 ### Procesamiento audiovisual
 
-7. Implementar la persistencia de perfiles de normalización y sus versiones.
-8. Implementar el adaptador de normalización mediante FFmpeg y el worker de ejecución de trabajos.
-9. Definir la política que habilita los activos derivados para entrega, composición y publicación.
-10. Implementar la sincronización audiovisual y la composición de producciones individuales.
+5. Implementar la persistencia de perfiles de normalización y sus versiones.
+6. Implementar el adaptador de normalización mediante FFmpeg y el worker de ejecución de trabajos.
+7. Definir la política que habilita los activos derivados para entrega, composición y publicación.
+8. Implementar la sincronización audiovisual y la composición de producciones individuales.

@@ -1,9 +1,11 @@
 ﻿import re
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from event_media_platform.domain.entities import MediaAsset
 from event_media_platform.infrastructure.persistence.sqlite_database import (
     SQLiteDatabase,
 )
@@ -15,6 +17,12 @@ from event_media_platform.infrastructure.persistence.sqlite_participation_reposi
 )
 from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
     SQLiteAuthorizationRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_media_asset_repository import (
+    SQLiteMediaAssetRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_participation_media_repository import (
+    SQLiteParticipationMediaRepository,
 )
 from event_media_platform.presentation.web.run import (
     create_app_from_environment,
@@ -94,6 +102,8 @@ class WebRunnerTests(unittest.TestCase):
         database = SQLiteDatabase(self.database_path)
         participations = SQLiteParticipationRepository(database)
         authorizations = SQLiteAuthorizationRepository(database)
+        media_assets = SQLiteMediaAssetRepository(database)
+        participation_media = SQLiteParticipationMediaRepository(database)
 
         participation = participations.find_current(
             browser_reference,
@@ -101,6 +111,18 @@ class WebRunnerTests(unittest.TestCase):
             "Mesa 1",
         )
         self.assertIsNotNone(participation)
+
+        # The publication decision is available only after an original
+        # asset has been persisted and associated with this participation.
+        media_asset_id = uuid4()
+        media_assets.add(
+            MediaAsset(
+                id=media_asset_id,
+                provenance="SPECTATOR_UPLOAD",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        participation_media.associate(participation.id, media_asset_id)
 
         # Record independent decisions through the HTTP authorization route.
         for purpose, decision in (
@@ -246,7 +268,7 @@ class WebRunnerTests(unittest.TestCase):
         self.assertEqual(participation_response.status_code, 200)
 
         participation_match = re.search(
-            rb"Referencia:\s*([0-9a-f-]{36})",
+            rb"Referencia nueva:\s*([0-9a-f-]{36})",
             participation_response.data,
         )
         self.assertIsNotNone(participation_match)

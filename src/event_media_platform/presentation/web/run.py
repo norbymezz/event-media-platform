@@ -212,6 +212,7 @@ def create_app_from_environment(
         ),
         media_ingestion_service=media_ingestion_service,
         media_delivery_service=media_delivery_service,
+        participation_media=participation_media,
     )
 
     app.config["EVENT_MEDIA_ACTIVE_FUNCTION_ID"] = function_id

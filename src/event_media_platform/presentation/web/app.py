@@ -36,6 +36,7 @@ from event_media_platform.application.ports import (
     AuthorizationRepository,
     FunctionReader,
     ParticipationRepository,
+    ParticipationMediaRepository,
 )
 from event_media_platform.infrastructure.media.ffprobe_media_content_validator import (
     MediaContentValidationError,
@@ -81,6 +82,7 @@ def create_app(
     secure_cookie: bool = False,
     media_ingestion_service=None,
     media_delivery_service=None,
+    participation_media: ParticipationMediaRepository | None = None,
 ) -> Flask:
     """Create the web application with explicitly supplied dependencies.
 
@@ -167,13 +169,20 @@ def create_app(
             for purpose in AUTHORIZATION_PURPOSES
         }
 
-    def render_result(participation, message: str):
+    def render_result(
+        participation,
+        message: str,
+        previous_participation=None,
+    ):
         """Render a participation result with its independent consent states."""
         return render_template(
             "result.html",
             participation=participation,
+            previous_participation=previous_participation,
             message=message,
-            authorization_purposes=AUTHORIZATION_PURPOSES,
+            authorization_purposes={
+                "INDIVIDUAL_DELIVERY": AUTHORIZATION_PURPOSES["INDIVIDUAL_DELIVERY"]
+            },
             authorization_status=get_authorization_status(participation.id),
             csrf_token=session["csrf_token"],
         )
@@ -194,13 +203,27 @@ def create_app(
             if current is not None
             else {}
         )
+        # The persisted association, not a flash message, determines whether
+        # the participation has completed its upload stage.
+        media_asset_ids = (
+            participation_media.list_media_asset_ids(current.id)
+            if current is not None and participation_media is not None
+            else []
+        )
+        has_received_media = bool(media_asset_ids)
+        visible_authorization_purposes = (
+            {"PUBLICATION": AUTHORIZATION_PURPOSES["PUBLICATION"]}
+            if has_received_media
+            else {"INDIVIDUAL_DELIVERY": AUTHORIZATION_PURPOSES["INDIVIDUAL_DELIVERY"]}
+        )
 
         return render_template(
             "mesa.html",
             table_reference=table_reference,
             current=current,
-            authorization_purposes=AUTHORIZATION_PURPOSES,
+            authorization_purposes=visible_authorization_purposes,
             authorization_status=authorization_status,
+            has_received_media=has_received_media,
             csrf_token=session["csrf_token"],
             media_ingestion_enabled=media_ingestion_service is not None,
         )
@@ -258,7 +281,11 @@ def create_app(
                 csrf_token=session["csrf_token"],
             ), 409
 
-        return render_result(result, "Participación reemplazada.")
+        return render_result(
+            result,
+            "Participación reemplazada.",
+            previous_participation=previous,
+        )
 
     @app.post(
         "/participaciones/<participation_id>/autorizaciones/<purpose>"
@@ -291,6 +318,14 @@ def create_app(
 
         if decision not in {"grant", "deny"}:
             abort(400, description="Invalid authorization decision")
+
+        # Public publication consent is meaningful only after an
+        # original asset has been successfully associated with this entry.
+        if purpose == "PUBLICATION":
+            if participation_media is None:
+                abort(503, description="Participation media repository is not configured")
+            if not participation_media.list_media_asset_ids(parsed_id):
+                abort(409, description="A video must be received before publication consent")
 
         try:
             authorization_service.record(
@@ -368,8 +403,8 @@ def create_app(
         """
         validate_csrf()
 
-        if media_ingestion_service is None:
-            abort(503, description="Media ingestion is not configured")
+        if media_ingestion_service is None or participation_media is None:
+            abort(503, description="Media ingestion and participation media repositories are required")
 
         try:
             parsed_id = UUID(participation_id)
@@ -393,6 +428,11 @@ def create_app(
             "INDIVIDUAL_DELIVERY",
         ):
             abort(403, description="Individual delivery is not authorized")
+
+        # A replacement is a new participation; each participation accepts
+        # at most one original media asset and keeps its own history.
+        if participation_media.list_media_asset_ids(parsed_id):
+            abort(409, description="This participation already has a received video")
 
         uploaded_file = request.files.get("file")
 

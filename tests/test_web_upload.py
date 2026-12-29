@@ -59,18 +59,33 @@ class FakeAuthorizationRepository:
             )
         ]
 
-class FakeMediaIngestionService:
+class FakeParticipationMediaRepository:
+    """Track media associations created by successful fake ingestion."""
+
     def __init__(self):
+        self.associations = {}
+
+    def list_media_asset_ids(self, participation_id):
+        return list(self.associations.get(participation_id, []))
+
+    def associate(self, participation_id, media_asset_id):
+        self.associations.setdefault(participation_id, []).append(media_asset_id)
+
+
+class FakeMediaIngestionService:
+    def __init__(self, participation_media):
         self.calls = []
+        self.participation_media = participation_media
 
     def ingest_stream(self, participation_id, stream):
-        """Capture the stream passed by the HTTP endpoint."""
+        """Capture the stream and record its association after success."""
         self.calls.append(
             {
                 "participation_id": participation_id,
                 "content": stream.read(),
             }
         )
+        self.participation_media.associate(participation_id, uuid4())
 
 
 @pytest.fixture
@@ -91,7 +106,8 @@ def setup_upload():
 
     participations = FakeParticipationRepository(participation)
     authorizations = FakeAuthorizationRepository()
-    ingestion = FakeMediaIngestionService()
+    participation_media = FakeParticipationMediaRepository()
+    ingestion = FakeMediaIngestionService(participation_media)
 
     app = create_app(
         functions=FakeFunctionReader(),
@@ -100,6 +116,7 @@ def setup_upload():
         active_function_id=function_id,
         secret_key="test-secret",
         media_ingestion_service=ingestion,
+        participation_media=participation_media,
     )
     app.config.update(TESTING=True)
 
@@ -168,6 +185,61 @@ def test_upload_uses_ingestion_service_stream(setup_upload):
     assert len(ingestion.calls) == 1
     assert ingestion.calls[0]["participation_id"] == participation.id
     assert ingestion.calls[0]["content"] == b"video-content"
+
+
+def test_second_upload_for_same_participation_is_rejected(setup_upload):
+    client, participation, ingestion, authorizations, participations = setup_upload
+
+    first_response = client.post(
+        f"/participaciones/{participation.id}/media",
+        data={
+            "csrf_token": "csrf-test",
+            "file": (BytesIO(b"first-video"), "first.mp4"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert first_response.status_code == 302
+    assert len(ingestion.calls) == 1
+
+    second_response = client.post(
+        f"/participaciones/{participation.id}/media",
+        data={
+            "csrf_token": "csrf-test",
+            "file": (BytesIO(b"second-video"), "second.mp4"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert second_response.status_code == 409
+    assert len(ingestion.calls) == 1
+
+
+def test_replacement_participation_can_receive_its_first_video(setup_upload):
+    from event_media_platform.domain.entities import Participation
+
+    client, previous, ingestion, authorizations, participations = setup_upload
+    replacement = Participation(
+        id=uuid4(),
+        function_id=previous.function_id,
+        table_reference=previous.table_reference,
+        browser_reference=previous.browser_reference,
+        is_current=True,
+        created_at=datetime.now(timezone.utc),
+    )
+    participations.participation = replacement
+
+    response = client.post(
+        f"/participaciones/{replacement.id}/media",
+        data={
+            "csrf_token": "csrf-test",
+            "file": (BytesIO(b"replacement-video"), "replacement.mp4"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    assert len(ingestion.calls) == 1
+    assert ingestion.calls[0]["participation_id"] == replacement.id
 
 
 def test_upload_without_individual_delivery_authorization_is_rejected(setup_upload):

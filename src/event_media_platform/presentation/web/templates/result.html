@@ -9,9 +9,12 @@
     <main>
         <h1>{{ message }}</h1>
         <p>Tu participación quedó registrada.</p>
-        <p>Referencia: {{ participation.id }}</p>
+        <p>Referencia nueva: {{ participation.id }}</p>
+        {% if previous_participation %}
+            <p>Referencia anterior: {{ previous_participation.id }}</p>
+        {% endif %}
 
-        <h2>Autorizaciones</h2>
+        <h2>Autorización de entrega individual</h2>
         {% include "authorization_controls.html" %}
 
         <p>
