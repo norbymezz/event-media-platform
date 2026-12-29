@@ -143,11 +143,11 @@ Los trabajos mantienen sus estados, leases, vencimientos e informes de conformid
 
 La finalización de un trabajo persiste transaccionalmente su estado, el informe de conformidad, el activo derivado, sus relaciones de derivación y la referencia al archivo físico.
 
-El estado `COMPLETED` representa la finalización técnica de la ejecución y no determina la conformidad del resultado. El informe registra por separado si el resultado es `COMPLIANT`, `NON_COMPLIANT` o `INDETERMINATE`. Actualmente, el activo derivado se persiste incluso cuando el resultado no es conforme o no puede determinarse.
+El estado `COMPLETED` representa la finalización técnica de la ejecución y no determina la conformidad del resultado. El informe registra por separado si el resultado es `COMPLIANT`, `NON_COMPLIANT` o `INDETERMINATE`. Los activos derivados y sus informes se conservan también cuando el resultado es `NON_COMPLIANT` o `INDETERMINATE`, con fines de diagnóstico. Solo un informe `COMPLIANT` cumple la condición para que el derivado esté disponible como material normalizado para la segunda etapa.
 
-La persistencia del activo no implica que esté habilitado para entrega individual, composición o publicación. La política de habilitación de derivados todavía está pendiente.
+La habilitación como material normalizado para la segunda etapa no autoriza por sí misma la entrega individual, la composición ni la publicación. Las políticas correspondientes a esas operaciones permanecen pendientes de definición.
 
-La ejecución efectiva de FFmpeg todavía no está integrada: falta implementar el adaptador concreto de `MediaNormalizer` y el worker que tome y procese automáticamente los trabajos. También está pendiente la persistencia de perfiles y sus versiones como entidades independientes.
+El adaptador concreto de `MediaNormalizer` basado en FFmpeg está implementado y probado. Sigue pendiente el worker que tome y procese automáticamente los trabajos. También está pendiente la persistencia de perfiles y sus versiones como entidades independientes.
 
 ### Interfaz web y punto de entrada
 
@@ -278,6 +278,6 @@ Resultado: **4 de 4 casos correctos**.
 ### Procesamiento audiovisual
 
 3. Implementar la persistencia de perfiles de normalización y sus versiones.
-4. Implementar el adaptador de normalización mediante FFmpeg y el worker de ejecución de trabajos.
+4. Implementar el worker de ejecución de trabajos de normalización.
 5. Definir la política que habilita los activos derivados para entrega, composición y publicación.
 6. Implementar la sincronización audiovisual y la composición de producciones individuales.

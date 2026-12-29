@@ -60,18 +60,340 @@
                                 accept="video/*"
                                 required
                             >
+                            <div id="camera-capture">
+                                <video
+                                    id="camera-preview"
+                                    autoplay
+                                    muted
+                                    playsinline
+                                    controls
+                                    hidden
+                                ></video>
+
+                                <p id="camera-status" role="status" aria-live="polite"></p>
+
+                                <button id="camera-start-button" type="button">
+                                    Grabar con la cámara
+                                </button>
+                                <button id="camera-stop-button" type="button" disabled>
+                                    Finalizar grabación
+                                </button>
+                                <button id="camera-discard-button" type="button" disabled>
+                                    Descartar grabación
+                                </button>
+                            </div>
+
                             <button id="video-upload-button" type="submit">Enviar video</button>
                             <p id="upload-status" role="status" aria-live="polite"></p>
                         </form>
                         <script>
-                            // Evita envíos repetidos y comunica el estado real de espera.
-                            document.getElementById("video-upload-form").addEventListener("submit", function () {
-                                const button = document.getElementById("video-upload-button");
-                                const status = document.getElementById("upload-status");
-                                button.disabled = true;
-                                button.textContent = "Subiendo…";
-                                status.textContent = "El video se está enviando. No cierres esta página.";
-                            });
+                            (() => {
+                                const form = document.getElementById("video-upload-form");
+                                const fileInput = document.getElementById("video-file");
+                                const preview = document.getElementById("camera-preview");
+                                const cameraStatus = document.getElementById("camera-status");
+                                const uploadStatus = document.getElementById("upload-status");
+                                const startButton = document.getElementById("camera-start-button");
+                                const stopButton = document.getElementById("camera-stop-button");
+                                const discardButton = document.getElementById("camera-discard-button");
+                                const uploadButton = document.getElementById("video-upload-button");
+
+                                let cameraStream = null;
+                                let recorder = null;
+                                let recordedChunks = [];
+                                let previewUrl = null;
+                                let discardRequested = false;
+                                let recordingFailed = false;
+
+                                function setCameraStatus(message) {
+                                    cameraStatus.textContent = message;
+                                }
+
+                                function stopCameraTracks() {
+                                    if (cameraStream) {
+                                        cameraStream.getTracks().forEach((track) => track.stop());
+                                        cameraStream = null;
+                                    }
+                                    preview.srcObject = null;
+                                }
+
+                                function clearPreview() {
+                                    preview.pause();
+                                    preview.srcObject = null;
+                                    preview.removeAttribute("src");
+
+                                    if (previewUrl) {
+                                        URL.revokeObjectURL(previewUrl);
+                                        previewUrl = null;
+                                    }
+
+                                    preview.hidden = true;
+                                    preview.load();
+                                }
+
+                                function resetCapture(clearFile = true) {
+                                    stopCameraTracks();
+                                    clearPreview();
+
+                                    if (clearFile) {
+                                        fileInput.value = "";
+                                    }
+
+                                    recordedChunks = [];
+                                    recorder = null;
+                                    discardRequested = false;
+                                    recordingFailed = false;
+                                    fileInput.disabled = false;
+                                    startButton.disabled = false;
+                                    stopButton.disabled = true;
+                                    discardButton.disabled = true;
+                                }
+
+                                function chooseMimeType() {
+                                    if (typeof MediaRecorder.isTypeSupported !== "function") {
+                                        return "";
+                                    }
+
+                                    const candidates = [
+                                        "video/mp4",
+                                        "video/webm;codecs=vp9,opus",
+                                        "video/webm;codecs=vp8,opus",
+                                        "video/webm"
+                                    ];
+
+                                    return candidates.find((type) =>
+                                        MediaRecorder.isTypeSupported(type)
+                                    ) || "";
+                                }
+
+                                async function startRecording() {
+                                    if (!window.isSecureContext) {
+                                        setCameraStatus(
+                                            "La cámara requiere una conexión segura HTTPS o localhost."
+                                        );
+                                        return;
+                                    }
+
+                                    if (!navigator.mediaDevices ||
+                                        typeof navigator.mediaDevices.getUserMedia !== "function") {
+                                        setCameraStatus(
+                                            "Este navegador no permite acceder a la cámara."
+                                        );
+                                        return;
+                                    }
+
+                                    if (typeof MediaRecorder === "undefined") {
+                                        setCameraStatus(
+                                            "Este navegador no permite grabar video desde la página."
+                                        );
+                                        return;
+                                    }
+
+                                    resetCapture();
+                                    startButton.disabled = true;
+                                    fileInput.disabled = true;
+                                    setCameraStatus("Solicitando acceso a la cámara y al micrófono...");
+
+                                    try {
+                                        cameraStream = await navigator.mediaDevices.getUserMedia({
+                                            audio: true,
+                                            video: {
+                                                facingMode: { ideal: "environment" }
+                                            }
+                                        });
+
+                                        preview.srcObject = cameraStream;
+                                        preview.muted = true;
+                                        preview.hidden = false;
+                                        await preview.play();
+
+                                        const mimeType = chooseMimeType();
+                                        recorder = mimeType
+                                            ? new MediaRecorder(cameraStream, { mimeType })
+                                            : new MediaRecorder(cameraStream);
+
+                                        recordedChunks = [];
+                                        discardRequested = false;
+
+                                        recorder.addEventListener("dataavailable", (event) => {
+                                            if (event.data && event.data.size > 0) {
+                                                recordedChunks.push(event.data);
+                                            }
+                                        });
+
+                                        recorder.addEventListener("error", () => {
+                                            recordingFailed = true;
+                                            setCameraStatus(
+                                                "Se produjo un error durante la grabación."
+                                            );
+                                        });
+
+                                        recorder.addEventListener("stop", () => {
+                                            const completedRecorder = recorder;
+                                            const chunks = recordedChunks.slice();
+
+                                            recorder = null;
+                                            stopCameraTracks();
+                                            fileInput.disabled = false;
+                                            startButton.disabled = false;
+                                            stopButton.disabled = true;
+
+                                            if (discardRequested) {
+                                                resetCapture();
+                                                setCameraStatus("Grabación descartada.");
+                                                return;
+                                            }
+
+                                            if (recordingFailed) {
+                                                resetCapture();
+                                                setCameraStatus(
+                                                    "La grabación falló y no se puede enviar. Intenta nuevamente."
+                                                );
+                                                return;
+                                            }
+
+                                            const actualMimeType =
+                                                completedRecorder.mimeType ||
+                                                (chunks[0] && chunks[0].type) ||
+                                                "video/webm";
+
+                                            const blob = new Blob(chunks, {
+                                                type: actualMimeType
+                                            });
+
+                                            if (blob.size === 0) {
+                                                resetCapture();
+                                                setCameraStatus(
+                                                    "No se obtuvo contenido de video. Intenta grabar nuevamente."
+                                                );
+                                                return;
+                                            }
+
+                                            const extension = actualMimeType.includes("mp4")
+                                                ? "mp4"
+                                                : "webm";
+
+                                            const file = new File(
+                                                [blob],
+                                                `grabacion-${Date.now()}.${extension}`,
+                                                { type: actualMimeType }
+                                            );
+
+                                            const transfer = new DataTransfer();
+                                            transfer.items.add(file);
+                                            fileInput.files = transfer.files;
+
+                                            clearPreview();
+                                            previewUrl = URL.createObjectURL(blob);
+                                            preview.src = previewUrl;
+                                            preview.muted = false;
+                                            preview.controls = true;
+                                            preview.hidden = false;
+
+                                            recordedChunks = [];
+                                            discardButton.disabled = false;
+                                            setCameraStatus(
+                                                "Grabación lista. Puedes reproducirla o enviarla."
+                                            );
+                                        });
+
+                                        recorder.start();
+                                        startButton.disabled = true;
+                                        stopButton.disabled = false;
+                                        discardButton.disabled = false;
+                                        setCameraStatus("Grabando...");
+                                    } catch (error) {
+                                        resetCapture();
+
+                                        if (error.name === "NotAllowedError" ||
+                                            error.name === "PermissionDeniedError") {
+                                            setCameraStatus(
+                                                "No se concedió permiso para usar la cámara o el micrófono."
+                                            );
+                                        } else if (error.name === "NotFoundError") {
+                                            setCameraStatus(
+                                                "No se encontró una cámara o un micrófono disponible."
+                                            );
+                                        } else {
+                                            setCameraStatus(
+                                                "No se pudo iniciar la cámara: " + error.message
+                                            );
+                                        }
+                                    }
+                                }
+
+                                function stopRecording() {
+                                    if (recorder && recorder.state === "recording") {
+                                        stopButton.disabled = true;
+                                        setCameraStatus("Finalizando grabación...");
+                                        recorder.stop();
+                                    }
+                                }
+
+                                function discardRecording() {
+                                    if (recorder && recorder.state === "recording") {
+                                        discardRequested = true;
+                                        setCameraStatus("Descartando grabación...");
+                                        recorder.stop();
+                                        return;
+                                    }
+
+                                    resetCapture();
+                                    setCameraStatus("Grabación descartada.");
+                                }
+
+                                startButton.addEventListener("click", startRecording);
+                                stopButton.addEventListener("click", stopRecording);
+                                discardButton.addEventListener("click", discardRecording);
+
+                                // Si se elige un archivo externo, se libera cualquier vista previa anterior.
+                                fileInput.addEventListener("change", () => {
+                                    if (!fileInput.files || fileInput.files.length === 0) {
+                                        return;
+                                    }
+
+                                    stopCameraTracks();
+                                    clearPreview();
+                                    recordedChunks = [];
+                                    recorder = null;
+                                    discardRequested = false;
+                                    startButton.disabled = false;
+                                    stopButton.disabled = true;
+                                    discardButton.disabled = true;
+                                    setCameraStatus("Se seleccionó un archivo de video.");
+                                });
+
+                                form.addEventListener("submit", (event) => {
+                                    if (recorder && recorder.state === "recording") {
+                                        event.preventDefault();
+                                        setCameraStatus(
+                                            "Finaliza la grabación antes de enviar el video."
+                                        );
+                                        return;
+                                    }
+
+                                    if (!fileInput.files || fileInput.files.length === 0) {
+                                        event.preventDefault();
+                                        setCameraStatus("Selecciona o graba un video.");
+                                        return;
+                                    }
+
+                                    uploadButton.disabled = true;
+                                    uploadButton.textContent = "Subiendo\u2026";
+                                    startButton.disabled = true;
+                                    stopButton.disabled = true;
+                                    discardButton.disabled = true;
+                                    uploadStatus.textContent =
+                                        "El video se está enviando. No cierres esta página.";
+                                });
+
+                                window.addEventListener("beforeunload", () => {
+                                    if (recorder && recorder.state === "recording") {
+                                        recorder.stop();
+                                    }
+                                    stopCameraTracks();
+                                });
+                            })();
                         </script>
                     {% else %}
                         <p>La recepción de videos todavía no está disponible.</p>
