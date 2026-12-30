@@ -486,10 +486,10 @@ No se definen todavía:
 - Modelo físico de almacenamiento.
 - Entidades asociativas para representar las relaciones entre medios y producciones, funciones o participaciones cuando sean necesarias.
 - Catálogos definitivos de tipos y finalidades.
-- Gestión de identidad de las personas participantes.
+- No se modela una identidad personal verificada de las personas participantes. El nombre descriptivo opcional se encuentra en evaluación y no constituye un requisito definido.
 - Detalles de sincronización audiovisual.
 - Persistencia de perfiles de normalización.
 - Política de habilitación de activos derivados para su consumo según el resultado de conformidad.
 - Ejecución automatizada de los jobs de normalización.
 
-Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La validación de contenido mediante FFprobe está integrada en el proceso de ingesta. La persistencia de jobs de normalización, informes de conformidad y activos derivados está implementada. Todavía están pendientes la persistencia específica de perfiles de normalización y un worker que coordine la ejecución completa de los jobs. La política general de habilitación de activos derivados para su consumo también está pendiente de definición.
+Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La validación de contenido mediante FFprobe está integrada en el proceso de ingesta. La persistencia de jobs de normalización, informes de conformidad y activos derivados está implementada. Todavía están pendientes la persistencia específica de perfiles de normalización y un worker que coordine la ejecución completa de los jobs. Los workers constituyen infraestructura de procesamiento que conecta la ingesta de la primera etapa con el procesamiento audiovisual posterior. La política general de habilitación de activos derivados para su consumo también está pendiente de definición. El correo electrónico se modela como destino de entrega y no como identidad personal.

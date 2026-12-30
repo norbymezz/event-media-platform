@@ -89,6 +89,8 @@ Desde el teléfono, abrir:
 
 La URL temporal cambia cuando se inicia un nuevo túnel. No reutilizar una URL de una ejecución anterior.
 
+El acceso desde un teléfono conectado a la misma red Wi-Fi puede realizarse mediante la dirección IP local del servidor, sin necesidad de Cloudflare Tunnel. Para las pruebas desde datos móviles o desde otra red se utilizó Quick Tunnel. Este mecanismo es temporal y no equivale a un hosting o despliegue permanente.
+
 Para detener el túnel, usar `Ctrl+C` en su terminal.
 
 **Advertencia:** Quick Tunnel expone temporalmente el servidor a Internet. Utilizarlo solamente para pruebas controladas; no introducir datos reales ni utilizarlo como despliegue de producción.
@@ -224,10 +226,11 @@ No considerar suficiente una respuesta HTTP exitosa: verificar también la persi
 
 ## 9. Observaciones de las pruebas realizadas
 
-En la prueba de captura móvil del 29/12/2026 se verificaron:
+En las pruebas móviles se verificaron el acceso desde la red Wi-Fi local y el acceso mediante datos móviles a través de un Cloudflare Quick Tunnel temporal. En la prueba integral del 29/12/2026 se verificaron:
 
 - Captura directa desde la cámara del teléfono.
-- Recepción y persistencia del archivo.
+- Uso adicional de un video previamente grabado como recurso de prueba de ingesta.
+- Recepción y persistencia de los archivos.
 - Registro del recurso en SQLite.
 - Asociación con la participación.
 - Registro de autorizaciones.

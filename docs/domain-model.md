@@ -117,8 +117,10 @@ Representa la participación individual de una persona en una función.
 
 En el alcance inicial:
 - Una persona inicia la participación mediante el QR de una mesa.
-- La persona autoriza el uso de su propia imagen y voz.
-- Puede grabar desde el navegador o cargar un archivo previamente grabado.
+- La persona registra las decisiones de autorización correspondientes al uso de su imagen y voz.
+- Puede grabar directamente desde el navegador mediante la cámara del dispositivo.
+
+La interfaz del espectador prioriza la captura directa y no ofrece la selección de archivos previamente grabados. El soporte interno de ingesta de archivos se conserva para pruebas e integraciones.
 
 La participación se identifica mediante la combinación de una referencia anónima y opaca del navegador, la función y la mesa.
 
@@ -452,6 +454,8 @@ La persistencia SQLite establece una clave foránea hacia `PARTICIPATION` con el
 
 El registro de un destino no concede autorizaciones ni implica que se haya realizado una entrega o enviado una comunicación. La disponibilidad de un destino es independiente de las decisiones registradas en `AUTHORIZATION`.
 
+Que `value` no esté vacío no implica que se haya validado la sintaxis de una dirección de correo electrónico. Esa validación debe realizarse en la capa de aplicación. El registro tampoco implica que se haya enviado un correo, generado un enlace o completado una entrega.
+
 ## 5. Modelo temporal
 
 El modelo distingue tres niveles temporales.
@@ -484,7 +488,9 @@ No se define todavía una entidad específica para estas marcas.
 
 ## 6. Alcance inicial del sistema
 
-La primera versión contempla:
+La primera etapa comprende la participación del espectador, las autorizaciones, la captura directa desde el navegador y la ingesta del archivo original.
+
+Incluye:
 
 - Una participación individual por espectador, sin requerir inicialmente una identidad personal verificada.
 - Identificación de la mesa mediante QR; el servidor determina la función activa al recibir la solicitud.
@@ -493,11 +499,19 @@ La primera versión contempla:
 - Confirmación explícita antes de reemplazar una participación existente.
 - Reemplazo atómico: la participación anterior se conserva históricamente, deja de estar vigente y la nueva pasa a ser la vigente.
 - Imposibilidad de utilizar participaciones sustituidas para nuevas autorizaciones o ingestas de medios.
-- Carga de un video previamente grabado por el espectador.
-- Captura y grabación desde el navegador, incluyendo el acceso a la cámara del dispositivo.
+- Captura y grabación directa desde el navegador, incluyendo el acceso a la cámara del dispositivo.
+- Ingesta y conservación del archivo original aportado por el espectador.
+- Asociación del material del espectador con la función correspondiente.
+- Registro de destinos para una eventual entrega individual futura.
+
+La interfaz del espectador no ofrece la carga de videos previamente grabados. El soporte interno de ingesta de archivos permanece disponible para pruebas e integraciones.
+
+La segunda etapa comprende el procesamiento audiovisual posterior:
+
+- Normalización de los archivos.
 - Asociación del material del espectador con medios del espectáculo.
-- Sincronización y composición audiovisual.
-- Producción de un recuerdo individual.
+- Sincronización audiovisual.
+- Composición y generación de un recuerdo individual.
 - Entrega mediante enlace compartible.
 - Publicación individual no listada en YouTube, sujeta a las autorizaciones correspondientes.
 
@@ -557,7 +571,7 @@ El almacenamiento físico local admite escritura por bloques y devuelve un recib
 
 Ante fallos, el servicio intenta ejecutar todas las compensaciones necesarias, incluso si alguna falla. Los errores de compensación se acumulan y se conservan junto con el error original.
 
-La persistencia del activo, su asociación con la participación y la liberación de la reserva son atómicas dentro de SQLite. El almacenamiento físico no forma parte de esa transacción: si falla la confirmación, el servicio intenta eliminar el archivo almacenado y liberar la reserva. El endpoint HTTP de carga verifica la sesión, la propiedad del navegador y la vigencia de la participación; la autorización individual y la exclusividad del original se verifican en el repositorio transaccional durante la reserva y la confirmación. El circuito integral de captura y carga de videos se verificó desde un dispositivo móvil mediante HTTPS a través de un túnel de Cloudflare; no se verificó el acceso mediante datos móviles.
+La persistencia del activo, su asociación con la participación y la liberación de la reserva son atómicas dentro de SQLite. El almacenamiento físico no forma parte de esa transacción: si falla la confirmación, el servicio intenta eliminar el archivo almacenado y liberar la reserva. El endpoint HTTP de carga verifica la sesión, la propiedad del navegador y la vigencia de la participación; la autorización individual y la exclusividad del original se verifican en el repositorio transaccional durante la reserva y la confirmación. El circuito integral de captura e ingesta se verificó desde dispositivos móviles tanto en la red Wi-Fi local como mediante datos móviles, utilizando HTTPS a través de un Cloudflare Quick Tunnel temporal.
 
 ### 9.2 Normalización audiovisual
 
@@ -576,7 +590,7 @@ La validación distingue entre resultados conformes, no conformes e indeterminad
 
 La validación técnica del contenido durante la ingesta utiliza FFprobe mediante `FFprobeMediaContentValidator`. La normalización efectiva se implementa mediante `FFmpegMediaNormalizer`, que ejecuta FFmpeg y verifica los metadatos de salida respecto del perfil solicitado.
 
-La persistencia de trabajos de normalización está implementada en SQLite, incluyendo estados, leases de ejecución, recuperación de trabajos cuyo lease venció e informes de conformidad. La finalización persiste transaccionalmente el estado del trabajo, el informe, el activo derivado, las relaciones de derivación y su `storage_key`. El adaptador concreto de FFmpeg está implementado y probado. Siguen pendientes el worker que coordine la ejecución automática de los trabajos y la persistencia de perfiles y sus versiones como entidades independientes.
+La persistencia de trabajos de normalización está implementada en SQLite, incluyendo estados, leases de ejecución, recuperación de trabajos cuyo lease venció e informes de conformidad. La finalización persiste transaccionalmente el estado del trabajo, el informe, el activo derivado, las relaciones de derivación y su `storage_key`. El adaptador concreto de FFmpeg está implementado y probado. La ejecución automática de los trabajos mediante workers y la persistencia de perfiles y sus versiones como entidades independientes siguen pendientes.
 
 ### 9.3 Infraestructura y persistencia
 
@@ -601,30 +615,33 @@ La persistencia de participaciones garantiza la exclusividad de una participaci�
 
 La persistencia de autorizaciones conserva cada decisión asociada a su participación y finalidad. La secuencia de decisiones se asigna de forma creciente e independiente por finalidad, y permite determinar el permiso vigente sin eliminar el historial.
 
-El punto de entrada ejecutable y la interfaz web Flask están implementados. El circuito integral de captura y carga de videos se verificó desde un dispositivo móvil mediante HTTPS a través de un túnel de Cloudflare. La prueba no verificó el acceso mediante datos móviles.
+El punto de entrada ejecutable y la interfaz web Flask están implementados. El circuito integral de captura e ingesta se verificó desde dispositivos móviles mediante Wi-Fi local y datos móviles, utilizando HTTPS a través de un Cloudflare Quick Tunnel temporal. Este túnel permitió las pruebas de acceso externo, pero no constituye un despliegue permanente.
 
 Las pruebas automatizadas incluyen verificaciones de concurrencia para el registro de decisiones de autorización.
 
-La interfaz web permite finalizar una participación después de recibir el video, siempre que exista una decisión explícita para `PUBLICATION` y se registre un destino de correo electrónico. La decisión puede ser de concesión o de denegación y permanece independiente de `INDIVIDUAL_DELIVERY`. El correo se crea o actualiza como destino de entrega individual futura. Esta operación no envía correos ni genera enlaces o producciones. El flujo está cubierto por pruebas automatizadas; también fue verificado manualmente desde un teléfono móvil.
+La interfaz web permite finalizar una participación después de recibir el video, siempre que exista una decisión explícita para `PUBLICATION` y se registre un destino de correo electrónico. La decisión puede ser de concesión o de denegación y permanece independiente de `INDIVIDUAL_DELIVERY`. El correo se crea o actualiza como destino de entrega individual futura. Esta operación no envía correos ni genera enlaces o producciones. El flujo fue verificado manualmente desde un teléfono móvil. La cobertura HTTP automatizada del camino exitoso de finalización y de la validación de direcciones de correo electrónico está pendiente.
 
 Continúan pendientes:
 
-**Acceso e identificación de participantes**
-- La generación y administración de códigos QR físicos asociados a las mesas y funciones.
-- La definición de una modalidad de acceso que contemple tanto dispositivos conectados a la misma red Wi-Fi que el servidor como dispositivos que utilicen datos móviles u otras redes. La implementación del acceso externo queda diferida y no condiciona las pruebas locales iniciales.
+**Operación y acceso**
+- La generación, administración e impresión de códigos QR físicos.
+- La definición de hosting, dominio, seguridad y despliegue permanente, si se decide realizarlo. El acceso mediante datos móviles ya fue probado con un Quick Tunnel temporal.
+- La implementación de un mecanismo controlado para reiniciar los datos de prueba, sin borrar indiscriminadamente la información persistente.
 
 **Experiencia y captura desde dispositivos móviles**
-- La revisión de la experiencia de usuario del conflicto y reemplazo de participaciones.
+- Centrar la vista previa de captura y ajustar su tamaño y posición a la pantalla.
+- Mejorar la accesibilidad de los botones.
+- Ocultar o deshabilitar en la interfaz del espectador la selección de videos pregrabados, priorizando la captura directa desde la cámara. El soporte interno de ingesta de archivos se conserva.
 
-**Preparación y repetibilidad de las pruebas**
-- La implementación de un mecanismo controlado para reiniciar los datos de prueba, sin borrar indiscriminadamente la información persistente.
-- La posibilidad de repetir las pruebas desde un estado inicial, incluyendo participaciones, autorizaciones, revocaciones, activos, trabajos de normalización y archivos asociados, con un alcance de limpieza explícitamente definido.
+**Ingesta y entrega**
+- Validar en el servidor la sintaxis de las direcciones de correo electrónico.
+- Incorporar pruebas HTTP del camino exitoso de finalización y del rechazo de direcciones inválidas.
+- Implementar el envío efectivo del enlace individual por correo electrónico.
 
-**Preparación de activos audiovisuales**
-- La persistencia de perfiles de normalización y sus versiones.
-- La implementación del worker para ejecutar automáticamente los trabajos de normalización.
-- La definición de la política de habilitación de activos derivados para entrega individual, composición y publicación.
+**Infraestructura de procesamiento audiovisual**
+- Persistir los perfiles de normalización y sus versiones como entidades independientes.
 
-**Etapa audiovisual posterior**
-- La sincronización audiovisual.
-- La composición y generación de producciones individuales.
+**Política y etapa audiovisual posterior**
+- Definir la política de habilitación de activos derivados para entrega individual, composición y publicación.
+- Implementar la sincronización audiovisual.
+- Implementar la composición y generación de producciones individuales.

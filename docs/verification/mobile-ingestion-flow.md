@@ -15,8 +15,9 @@ La prueba también comprueba que los activos originales y sus asociaciones se co
 
 Se verificaron:
 
-- Acceso a la interfaz desde un teléfono conectado a la misma red local.
-- Captura directa desde la cámara del teléfono mediante HTTPS, utilizando un túnel público de Cloudflare.
+- Acceso a la interfaz desde teléfonos conectados a la misma red Wi-Fi local.
+- Acceso desde un teléfono mediante datos móviles, utilizando HTTPS a través de un Cloudflare Quick Tunnel temporal.
+- Captura directa desde la cámara del teléfono mediante el navegador.
 - Creación y recuperación de una participación.
 - Registro de autorización para `INDIVIDUAL_DELIVERY`.
 - Presentación del formulario de carga solo después de conceder esa autorización.
@@ -29,7 +30,7 @@ Se verificaron:
 - Conservación de los activos y asociaciones de ambas participaciones.
 - Ausencia de transferencia de autorizaciones a la nueva participación.
 
-No se verificaron los códigos QR físicos ni el uso específico de datos móviles.
+No se verificaron los códigos QR físicos. El acceso mediante datos móviles sí fue probado utilizando un Cloudflare Quick Tunnel temporal.
 
 ## 3. Entorno y configuración
 
@@ -75,7 +76,7 @@ FFprobe debe estar instalado y ser ejecutable por el proceso del servidor. Para 
 3. Se creó una participación nueva.
 4. Se concedió `INDIVIDUAL_DELIVERY`.
 5. Se comprobó que la interfaz presentaba el formulario de carga y no mantenía controles redundantes de autorización individual.
-6. Se seleccionó y envió un video previamente grabado.
+6. Se realizó una captura directa desde la cámara del teléfono y se envió el video. Además, se utilizó un archivo de video previamente grabado como recurso adicional de prueba de ingesta.
 7. Durante el envío se observó el indicador `Subiendo...` y el bloqueo del botón para evitar envíos repetidos desde la interfaz.
 8. Tras la respuesta del servidor, la interfaz mostró la confirmación de video recibido.
 9. Se comprobó que la autorización `PUBLICATION` se presentaba después de la recepción.
@@ -105,7 +106,7 @@ Los identificadores concretos de participaciones y activos se omiten porque pert
 
 | Comprobación | Resultado |
 |---|---|
-| Acceso desde teléfono en red local | Correcto |
+| Acceso desde teléfono por Wi-Fi local y datos móviles mediante Quick Tunnel | Correcto |
 | Creación de participación | Correcto |
 | Autorización individual previa a la carga | Correcto |
 | Formulario condicionado por autorización | Correcto |
@@ -124,19 +125,20 @@ La suite automatizada completa también se ejecutó: **384 pruebas aprobadas**.
 
 ## 7. Conclusiones
 
-La prueba integral confirma el funcionamiento del flujo de captura e ingesta desde un dispositivo móvil mediante HTTPS, utilizando un túnel público de Cloudflare.
+La prueba integral confirma el funcionamiento del flujo de captura e ingesta desde dispositivos móviles tanto en la red Wi-Fi local como mediante datos móviles. Para el acceso externo se utilizó HTTPS a través de un Cloudflare Quick Tunnel temporal.
 
 La recepción del archivo, su almacenamiento y su asociación con la participación se completan antes de mostrar la confirmación al usuario. La autorización de publicación se solicita después de la recepción y permanece independiente de la autorización de entrega individual.
 
 El reemplazo crea una participación nueva sin transferir autorizaciones ni activos. La participación anterior permanece como registro histórico y conserva su asociación con el archivo original.
 
-La prueba valida la captura directa desde la cámara del teléfono mediante el navegador móvil, así como la recepción y persistencia del archivo original. No valida la correspondencia temporal del video con los segmentos de la función.
+La prueba valida la captura directa desde la cámara del teléfono mediante el navegador móvil, así como la recepción y persistencia del archivo original. También se utilizó un video previamente grabado como recurso adicional de prueba. No se verificó la correspondencia temporal del video con los segmentos de la función.
 
 ## 8. Limitaciones y siguiente etapa
 
-- La prueba de captura utilizó HTTPS mediante el túnel público de Cloudflare. No se confirmó si el teléfono utilizó específicamente datos móviles.
+- El acceso mediante datos móviles se realizó con un Cloudflare Quick Tunnel temporal; no representa un hosting ni un despliegue permanente.
 - No se probaron códigos QR físicos.
-- La normalización, sincronización con el audio de consola y composición audiovisual pertenecen a etapas posteriores.
+- La normalización técnica está parcialmente implementada: el adaptador FFmpeg está implementado y probado; también están implementadas la validación de conformidad y la persistencia de trabajos. La ejecución automática mediante workers, la persistencia independiente de perfiles y versiones, la sincronización con el audio de consola y la composición audiovisual quedan pendientes.
+- La sincronización con el audio de consola y la composición audiovisual pertenecen a la segunda etapa.
 - La prueba no constituye una evaluación jurídica del mecanismo de consentimiento.
 
 La captura directa desde la cámara permitió verificar la recepción y persistencia del archivo original. La asociación temporal con el audio de referencia sigue siendo un objetivo posterior.

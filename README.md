@@ -211,9 +211,9 @@ La clave secreta y el identificador de función deben mantenerse estables entre 
 
 ### Verificación funcional en dispositivos móviles
 
-Se realizaron pruebas funcionales desde dos teléfonos y dos mesas diferentes, conectados a la misma red local.
+Se realizaron pruebas funcionales desde dos teléfonos y dos mesas diferentes. Se verificó el acceso tanto desde la misma red Wi-Fi local como mediante datos móviles, utilizando HTTPS a través de un Cloudflare Quick Tunnel temporal.
 
-La captura directa desde la cámara se verificó desde un teléfono mediante HTTPS proporcionado por un túnel público de Cloudflare. No se confirmó si se utilizaron datos móviles.
+Se verificó la captura directa desde la cámara del teléfono. También se utilizó un video previamente grabado como recurso adicional de prueba de ingesta. El uso de un archivo pregrabado durante las pruebas no implica que deba ofrecerse esa opción en la interfaz del espectador.
 
 Se verificaron:
 
@@ -255,7 +255,7 @@ FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema
 
 ## Verificación automatizada
 
-Última ejecución de la suite automatizada: **430 pruebas aprobadas**.
+Última ejecución informada de la suite automatizada: **472 pruebas aprobadas y 40 subtests aprobados**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 
@@ -284,9 +284,22 @@ Resultado: **4 de 4 casos correctos**.
 1. Definir e implementar una operación controlada de limpieza y reinicio de datos de prueba. Su alcance debe contemplar participaciones, autorizaciones y revocaciones, activos audiovisuales, trabajos de normalización y archivos físicos asociados. También debe definirse qué configuración se conserva.
 2. Implementar la generación, administración e impresión de códigos QR físicos.
 
-### Procesamiento audiovisual
+### Interfaz móvil
 
-3. Implementar la persistencia de perfiles de normalización y sus versiones.
-4. Implementar el worker de ejecución de trabajos de normalización.
-5. Definir la política que habilita los activos derivados para entrega, composición y publicación.
-6. Implementar la sincronización audiovisual y la composición de producciones individuales.
+3. Revisar la experiencia de captura en teléfonos: centrar la vista previa, ajustar su tamaño y posición a la pantalla y mejorar la accesibilidad de los botones.
+4. Ocultar o deshabilitar en la interfaz del espectador la selección de videos pregrabados, priorizando la captura directa desde la cámara. Se conserva el soporte interno de ingesta de archivos para pruebas e integraciones.
+
+### Ingesta y entrega
+
+5. Incorporar validación de formato de correo electrónico en el servidor y cobertura HTTP para el camino exitoso de finalización y el rechazo de direcciones inválidas.
+6. Implementar el envío efectivo del enlace individual por correo electrónico.
+
+### Infraestructura de procesamiento audiovisual
+
+7. Implementar la persistencia de perfiles de normalización y sus versiones.
+8. Implementar la infraestructura de workers que coordine la ejecución automática de los trabajos de normalización.
+
+### Producción audiovisual
+
+9. Definir la política que habilita los activos derivados para entrega, composición y publicación.
+10. Implementar la sincronización audiovisual y la composición de producciones individuales.
