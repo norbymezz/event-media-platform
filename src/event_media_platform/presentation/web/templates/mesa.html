@@ -34,10 +34,62 @@
                 <section class="stage stage--received" aria-labelledby="received-heading">
                     <h2 id="received-heading">Video recibido</h2>
                     <p>El video quedó almacenado y asociado a tu participación.</p>
-                    <p>Ahora podés decidir si autorizás su publicación pública.</p>
-                    {% with participation=current %}
-                        {% include "authorization_controls.html" %}
-                    {% endwith %}
+
+                    {% if not publication_decided %}
+                        <p>Ahora podés decidir si autorizás su publicación pública.</p>
+                        {% with participation=current %}
+                            {% include "authorization_controls.html" %}
+                        {% endwith %}
+                    {% elif not finalization_complete %}
+                        <p>
+                            Estado de publicación:
+                            {% if authorization_status.get("PUBLICATION") %}
+                                autorizado.
+                            {% else %}
+                                no autorizado.
+                            {% endif %}
+                        </p>
+                        <h3>Destino para la entrega individual</h3>
+                        <p>
+                            Registrá tu correo electrónico para recibir el enlace
+                            individual del video cuando esté disponible.
+                        </p>
+                        <form method="post"
+                              action="{{ url_for('finalize_participation', participation_id=current.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <label for="delivery-email">Correo electrónico</label>
+                            <input
+                                id="delivery-email"
+                                type="email"
+                                name="email"
+                                value="{{ email_destination.value if email_destination else '' }}"
+                                autocomplete="email"
+                                required
+                            >
+                            <button type="submit">Registrar correo electrónico</button>
+                        </form>
+
+                        <h3>Otros canales</h3>
+                        <ul>
+                            <li>Instagram — próximamente</li>
+                            <li>X — próximamente</li>
+                            <li>WhatsApp — próximamente</li>
+                        </ul>
+                    {% else %}
+                        <h3>¡Gracias por participar!</h3>
+                        <p>
+                            {% if authorization_status.get("PUBLICATION") %}
+                                Autorizaste la publicación pública del video.
+                            {% else %}
+                                Registramos que no autorizaste la publicación pública del video.
+                            {% endif %}
+                        </p>
+                        <p>
+                            El destino para recibir el enlace individual quedó registrado:
+                            <strong>{{ email_destination.value }}</strong>
+                        </p>
+                        <p>La participación quedó finalizada.</p>
+                    {% endif %}
                 </section>
             {% elif authorization_status.get("INDIVIDUAL_DELIVERY") is sameas true %}
                 <section class="stage stage--upload" aria-labelledby="upload-heading">

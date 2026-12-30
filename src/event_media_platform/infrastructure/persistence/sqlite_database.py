@@ -66,6 +66,23 @@ CREATE INDEX IF NOT EXISTS
     ix_participations_function
 ON participations (function_id);
 
+CREATE TABLE IF NOT EXISTS delivery_destinations (
+    id TEXT PRIMARY KEY,
+    participation_id TEXT NOT NULL,
+    channel TEXT NOT NULL CHECK (
+        channel IN ('EMAIL', 'INSTAGRAM', 'X', 'WHATSAPP')
+    ),
+    value TEXT NOT NULL CHECK (length(trim(value)) > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (participation_id)
+        REFERENCES participations(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS ix_delivery_destinations_participation
+    ON delivery_destinations (participation_id);
+
 CREATE TABLE IF NOT EXISTS authorizations (
     id TEXT PRIMARY KEY,
     participation_id TEXT NOT NULL,

@@ -4,6 +4,7 @@ from datetime import datetime
 
 from event_media_platform.domain.entities import (
     Authorization,
+    DeliveryDestination,
     MediaAsset,
     MediaNormalizationJob,
     NormalizationValidationReport,
@@ -102,6 +103,30 @@ class AuthorizationRepository(Protocol):
         self,
         participation_id: UUID,
     ) -> list[Authorization]:
+        ...
+
+
+class DeliveryDestinationRepository(Protocol):
+    """Persistence contract for participation delivery destinations.
+
+    A participation may have multiple destinations. Implementations
+    must preserve that cardinality and scope updates to the destination.
+    """
+
+    def add(self, destination: DeliveryDestination) -> None:
+        ...
+
+    def get(self, destination_id: UUID) -> DeliveryDestination | None:
+        ...
+
+    def get_by_participation(
+        self,
+        participation_id: UUID,
+    ) -> list[DeliveryDestination]:
+        ...
+
+    def update(self, destination: DeliveryDestination) -> bool:
+        """Update an existing destination; return whether it existed."""
         ...
 
 

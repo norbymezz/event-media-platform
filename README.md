@@ -41,6 +41,7 @@ El modelo conceptual y lógico, los contratos y varios servicios de aplicación 
 - Validación técnica del contenido audiovisual durante la ingesta mediante FFprobe.
 - Modelo, contratos y servicios para normalización audiovisual mediante perfiles.
 - Persistencia de trabajos de normalización, informes de conformidad y activos derivados.
+- Gestión de destinos de entrega asociados a participaciones vigentes.
 
 ### Autorizaciones
 
@@ -65,6 +66,7 @@ La infraestructura SQLite implementa persistencia para:
 - Mesas y su habilitación por función.
 - Participaciones y sus reemplazos.
 - Autorizaciones e historial de decisiones.
+- Destinos de entrega asociados a participaciones, con soporte para múltiples destinos por participación.
 - Activos audiovisuales y relaciones ordenadas de derivación.
 - Asociaciones N:M entre participaciones y activos audiovisuales.
 - Trabajos persistentes de normalización, incluidos estados, leases e informes de conformidad.
@@ -169,8 +171,14 @@ La aplicación Flask permite:
 - Validar la propiedad del navegador, la vigencia de la participación y la autorización individual antes de aceptar el archivo.
 - Transferir el contenido por streaming al servicio `MediaIngestionService`, sin cargar el archivo completo en memoria.
 - Responder con códigos HTTP específicos ante errores de validación, autorización, conflicto, tamaño y disponibilidad del servicio.
+- Ofrecer la finalización de la participación una vez recibido el video.
+- Exigir una decisión explícita para `PUBLICATION`, tanto de concesión como de denegación.
+- Registrar o actualizar el destino de correo electrónico para la entrega individual futura.
+- Mostrar el estado de la decisión de publicación y el correo registrado al completar el flujo.
 
-La fábrica `create_app` recibe los repositorios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
+La finalización registra el destino, pero no envía correos, genera enlaces ni ejecuta la entrega. Los canales Instagram, X y WhatsApp están contemplados en el dominio y la persistencia, pero todavía no están disponibles en la interfaz.
+
+La fábrica `create_app` recibe los repositorios, los servicios, la función activa y la clave de sesión. La aplicación está cubierta por pruebas automatizadas.
 
 El módulo ejecutable `event_media_platform.presentation.web.run`:
 
@@ -181,6 +189,7 @@ El módulo ejecutable `event_media_platform.presentation.web.run`:
 - Configura el almacenamiento local de archivos.
 - Configura el ejecutable externo FFprobe.
 - Construye e inyecta `MediaIngestionService` en la aplicación web.
+- Construye e inyecta `DeliveryDestinationService` para gestionar los destinos de entrega.
 - Inicia el servidor Flask.
 
 Variables de entorno principales:
@@ -246,7 +255,7 @@ FFprobe debe instalarse por separado y estar disponible en el `PATH` del sistema
 
 ## Verificación automatizada
 
-Última ejecución de la suite automatizada: **384 pruebas aprobadas**.
+Última ejecución de la suite automatizada: **430 pruebas aprobadas**.
 
 Para ejecutar las pruebas desde la raíz del repositorio:
 

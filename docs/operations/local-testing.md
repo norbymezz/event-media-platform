@@ -166,8 +166,15 @@ Tablas principales del flujo:
 - `media_asset_derivations`
 - `participation_media_assets`
 - `media_normalization_jobs`
+- `delivery_destinations`
 
 Para relacionar una captura con su origen, consultar `media_assets` y `participation_media_assets`. Para comprobar las decisiones de autorización, consultar `authorizations`.
+
+Para inspeccionar los destinos de entrega asociados a las participaciones, consultar `delivery_destinations`.
+
+```powershell
+python -c "import sqlite3; c=sqlite3.connect('instance/event-media.sqlite3'); print(*c.execute('SELECT id, participation_id, channel, created_at, updated_at FROM delivery_destinations ORDER BY created_at DESC'), sep='\n'); c.close()"
+```
 
 ## 7. Verificación de archivos multimedia
 

@@ -18,6 +18,9 @@ from event_media_platform.application.media_ingestion_service import (
 from event_media_platform.application.media_delivery_service import (
     MediaDeliveryService,
 )
+from event_media_platform.application.delivery_destination_service import (
+    DeliveryDestinationService,
+)
 from event_media_platform.infrastructure.media.ffprobe_media_content_validator import (
     FFprobeMediaContentValidator,
 )
@@ -38,6 +41,9 @@ from event_media_platform.infrastructure.persistence.sqlite_participation_media_
 )
 from event_media_platform.infrastructure.persistence.sqlite_participation_repository import (
     SQLiteParticipationRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_delivery_destination_repository import (
+    SQLiteDeliveryDestinationRepository,
 )
 from event_media_platform.infrastructure.storage.local_file_media_storage import (
     LocalFileMediaStorage,
@@ -169,6 +175,11 @@ def create_app_from_environment(
 
     participations = SQLiteParticipationRepository(database)
     authorizations = SQLiteAuthorizationRepository(database)
+    destination_repository = SQLiteDeliveryDestinationRepository(database)
+    delivery_destination_service = DeliveryDestinationService(
+        participations,
+        destination_repository,
+    )
 
     # The ingestion service shares the persistent repositories used by
     # the web authorization and participation workflows.
@@ -212,6 +223,7 @@ def create_app_from_environment(
         ),
         media_ingestion_service=media_ingestion_service,
         media_delivery_service=media_delivery_service,
+        delivery_destination_service=delivery_destination_service,
         participation_media=participation_media,
     )
 

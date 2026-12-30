@@ -974,3 +974,61 @@ class MediaNormalizationJob:
                 raise ValueError(
                     "COMPLETED requiere validation_report"
                 )
+
+
+class DeliveryChannel(str, Enum):
+    """Supported channels for individual media delivery."""
+
+    EMAIL = "EMAIL"
+    INSTAGRAM = "INSTAGRAM"
+    X = "X"
+    WHATSAPP = "WHATSAPP"
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryDestination:
+    """Identifies a destination associated with a participation.
+
+    Multiple destinations may belong to the same participation. Channel-
+    specific validation and delivery capabilities belong to application
+    services, not to this domain entity.
+    """
+
+    id: UUID
+    participation_id: UUID
+    channel: DeliveryChannel
+    value: str
+    created_at: datetime
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.id, UUID):
+            raise TypeError("id debe ser UUID")
+
+        if not isinstance(self.participation_id, UUID):
+            raise TypeError("participation_id debe ser UUID")
+
+        if not isinstance(self.channel, DeliveryChannel):
+            raise TypeError("channel debe ser DeliveryChannel")
+
+        if not isinstance(self.value, str):
+            raise TypeError("value debe ser un texto")
+
+        if not self.value.strip():
+            raise ValueError("value no puede estar vacio")
+
+        for name, value in (
+            ("created_at", self.created_at),
+            ("updated_at", self.updated_at),
+        ):
+            if (
+                not isinstance(value, datetime)
+                or value.tzinfo is None
+                or value.utcoffset() is None
+            ):
+                raise ValueError(f"{name} debe incluir zona horaria")
+
+        if self.updated_at < self.created_at:
+            raise ValueError(
+                "updated_at no puede ser anterior a created_at"
+            )

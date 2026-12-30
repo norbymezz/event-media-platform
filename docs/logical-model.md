@@ -436,6 +436,29 @@ El informe de conformidad contempla los siguientes criterios:
 - La falta de información necesaria para comprobar un requisito produce `INDETERMINATE`.
 - Los incumplimientos comprobados producen `FAIL`, aunque existan otros criterios indeterminados.
 
+### 2.16 DELIVERY_DESTINATION
+
+Representa un destino asociado a una participación para una eventual entrega individual futura.
+
+| Atributo | Tipo lógico | Obligatorio | Restricción |
+|---|---|---|---|
+| `id` | UUID | Sí | Clave primaria |
+| `participation_id` | UUID | Sí | FK a PARTICIPATION |
+| `channel` | Enum | Sí | EMAIL, INSTAGRAM, X o WHATSAPP |
+| `value` | String | Sí | No vacío |
+| `created_at` | Timestamp with timezone | Sí | Fecha de creación |
+| `updated_at` | Timestamp with timezone | Sí | Fecha de última actualización |
+
+**Restricciones:**
+- Cada destino pertenece a una única participación.
+- Una participación puede tener varios destinos, incluso varios del mismo canal.
+- No existe una restricción de unicidad sobre `participation_id`.
+- La clave foránea hacia `PARTICIPATION` establece eliminación en cascada.
+- `updated_at` no puede ser anterior a `created_at`.
+- El servicio de aplicación exige que la participación exista y esté vigente para crear, consultar o actualizar destinos.
+- La actualización conserva `id`, `participation_id` y `created_at`.
+- El destino no concede autorizaciones ni implica que se haya realizado una entrega o enviado una comunicación.
+
 ## 3. Relaciones principales
 
 | Origen | Destino | Cardinalidad |
@@ -448,6 +471,7 @@ El informe de conformidad contempla los siguientes criterios:
 | SHOW_SCRIPT_SEGMENT | FUNCTION_SEGMENT | 1:N |
 | FUNCTION | PARTICIPATION | 1:N |
 | PARTICIPATION | AUTHORIZATION | 1:N |
+| PARTICIPATION | DELIVERY_DESTINATION | 1:N |
 | FUNCTION | MEDIA_ASSET | N:M |
 | PARTICIPATION | MEDIA_ASSET | N:M |
 | FUNCTION | PRODUCTION | 1:N |
@@ -466,7 +490,6 @@ No se definen todavía:
 - Detalles de sincronización audiovisual.
 - Persistencia de perfiles de normalización.
 - Política de habilitación de activos derivados para su consumo según el resultado de conformidad.
-- Implementación del adaptador de normalización audiovisual basado en FFmpeg.
 - Ejecución automatizada de los jobs de normalización.
 
-Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La validación de contenido mediante FFprobe está integrada en el proceso de ingesta. La persistencia de jobs de normalización, informes de conformidad y activos derivados está implementada. Todavía están pendientes la persistencia específica de perfiles de normalización, un adaptador que ejecute FFmpeg y un worker que coordine la ejecución completa de los jobs. La política general de habilitación de activos derivados para su consumo también está pendiente de definición.
+Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La validación de contenido mediante FFprobe está integrada en el proceso de ingesta. La persistencia de jobs de normalización, informes de conformidad y activos derivados está implementada. Todavía están pendientes la persistencia específica de perfiles de normalización y un worker que coordine la ejecución completa de los jobs. La política general de habilitación de activos derivados para su consumo también está pendiente de definición.

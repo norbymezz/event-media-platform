@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from event_media_platform.domain.entities import MediaAsset
 from event_media_platform.infrastructure.persistence.sqlite_database import (
@@ -23,6 +23,12 @@ from event_media_platform.infrastructure.persistence.sqlite_media_asset_reposito
 )
 from event_media_platform.infrastructure.persistence.sqlite_participation_media_repository import (
     SQLiteParticipationMediaRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_delivery_destination_repository import (
+    SQLiteDeliveryDestinationRepository,
+)
+from event_media_platform.application.delivery_destination_service import (
+    DeliveryDestinationService,
 )
 from event_media_platform.presentation.web.run import (
     create_app_from_environment,
@@ -69,6 +75,19 @@ class WebRunnerTests(unittest.TestCase):
         authorizations = SQLiteAuthorizationRepository(database)
         self.assertEqual(
             authorizations.get_by_participation(uuid4()),
+            [],
+        )
+
+        destination_service = app.extensions[
+            "delivery_destination_service"
+        ]
+        self.assertIsInstance(
+            destination_service,
+            DeliveryDestinationService,
+        )
+        destinations = SQLiteDeliveryDestinationRepository(database)
+        self.assertEqual(
+            destinations.get_by_participation(uuid4()),
             [],
         )
 
@@ -125,6 +144,10 @@ class WebRunnerTests(unittest.TestCase):
         participation_media.associate(participation.id, media_asset_id)
 
         # Record independent decisions through the HTTP authorization route.
+        # Verify that publication consent is pending after video reception.
+        page = client.get("/mesa/Mesa 1")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Sin decisi", page.data)
         for purpose, decision in (
             ("INDIVIDUAL_DELIVERY", "grant"),
             ("PUBLICATION", "deny"),
@@ -139,6 +162,13 @@ class WebRunnerTests(unittest.TestCase):
             self.assertEqual(response.status_code, 302)
 
         history = authorizations.get_by_participation(participation.id)
+        # A recorded publication decision must expose the email destination form.
+        page = client.get("/mesa/Mesa 1")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'id="delivery-email"', page.data)
+        self.assertIn(b"Otros canales", page.data)
+        self.assertNotIn(b"Autorizar", page.data)
+        self.assertNotIn(b'id="video-upload-form"', page.data)
 
         self.assertEqual(len(history), 2)
         self.assertEqual(
@@ -150,6 +180,62 @@ class WebRunnerTests(unittest.TestCase):
                 "INDIVIDUAL_DELIVERY": True,
                 "PUBLICATION": False,
             },
+        )
+        destinations = SQLiteDeliveryDestinationRepository(database)
+
+        response = client.post(
+            f"/participaciones/{participation.id}/finalizar",
+            data={
+                "csrf_token": csrf_token,
+                "email": "espectador@example.com",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        stored_destinations = destinations.get_by_participation(
+            participation.id
+        )
+        self.assertEqual(len(stored_destinations), 1)
+        self.assertEqual(stored_destinations[0].channel.name, "EMAIL")
+        self.assertEqual(
+            stored_destinations[0].value,
+            "espectador@example.com",
+        )
+
+        response = client.post(
+            f"/participaciones/{participation.id}/finalizar",
+            data={
+                "csrf_token": csrf_token,
+                "email": "actualizado@example.com",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        stored_destinations = destinations.get_by_participation(
+            participation.id
+        )
+        self.assertEqual(len(stored_destinations), 1)
+        self.assertEqual(
+            stored_destinations[0].value,
+            "actualizado@example.com",
+        )
+
+        # A fresh request must recover the completed state from persistent storage.
+        page = client.get("/mesa/Mesa 1")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Gracias por participar", page.data)
+        self.assertIn(b"actualizado@example.com", page.data)
+        self.assertIn(b"no autorizaste la publicaci", page.data)
+        self.assertNotIn(b'id="delivery-email"', page.data)
+        self.assertNotIn(b'id="video-upload-form"', page.data)
+
+        self.assertEqual(
+            participation_media.list_media_asset_ids(participation.id),
+            [media_asset_id],
+        )
+        self.assertEqual(
+            len(authorizations.get_by_participation(participation.id)),
+            2,
         )
 
     def test_runner_is_idempotent_across_restarts(self):
@@ -299,6 +385,134 @@ class WebRunnerTests(unittest.TestCase):
         self.assertIn(b'enctype="multipart/form-data"', table_page.data)
         self.assertIn(b'name="file"', table_page.data)
         self.assertIn(b'accept="video/*"', table_page.data)
+
+    def test_finalization_requires_video_and_publication_decision(self):
+        app = create_app_from_environment(self.settings)
+        app.config["TESTING"] = True
+        client = app.test_client()
+
+        page = client.get("/mesa/Mesa 1")
+        self.assertEqual(page.status_code, 200)
+
+        csrf_match = re.search(
+            rb'name="csrf_token" value="([^"]+)"',
+            page.data,
+        )
+        self.assertIsNotNone(csrf_match)
+        csrf_token = csrf_match.group(1).decode()
+
+        participation_response = client.post(
+            "/mesa/Mesa 1/participar",
+            data={"csrf_token": csrf_token},
+        )
+        self.assertEqual(participation_response.status_code, 200)
+
+        participation_match = re.search(
+            rb"Referencia nueva:\s*([0-9a-f-]{36})",
+            participation_response.data,
+        )
+        self.assertIsNotNone(participation_match)
+        participation_id = participation_match.group(1).decode()
+
+        # Finalization must fail while no video is associated.
+        response = client.post(
+            f"/participaciones/{participation_id}/finalizar",
+            data={
+                "csrf_token": csrf_token,
+                "email": "espectador@example.com",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+
+        # Persist and associate a video asset without recording PUBLICATION.
+        database = SQLiteDatabase(self.database_path)
+        media_assets = SQLiteMediaAssetRepository(database)
+        participation_media = SQLiteParticipationMediaRepository(database)
+
+        media_asset_id = uuid4()
+        media_assets.add(
+            MediaAsset(
+                id=media_asset_id,
+                provenance="SPECTATOR_UPLOAD",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        participation_media.associate(
+            UUID(participation_id),
+            media_asset_id,
+        )
+
+        # Finalization must still fail until PUBLICATION has an explicit decision.
+        response = client.post(
+            f"/participaciones/{participation_id}/finalizar",
+            data={
+                "csrf_token": csrf_token,
+                "email": "espectador@example.com",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+
+    def test_finalization_rejects_foreign_and_replaced_participations(self):
+        app = create_app_from_environment(self.settings)
+        app.config["TESTING"] = True
+
+        owner_client = app.test_client()
+
+        page = owner_client.get("/mesa/Mesa 1")
+        csrf_match = re.search(
+            rb'name="csrf_token" value="([^"]+)"',
+            page.data,
+        )
+        self.assertIsNotNone(csrf_match)
+        owner_csrf = csrf_match.group(1).decode()
+
+        participation_response = owner_client.post(
+            "/mesa/Mesa 1/participar",
+            data={"csrf_token": owner_csrf},
+        )
+        self.assertEqual(participation_response.status_code, 200)
+
+        participation_match = re.search(
+            rb"Referencia nueva:\s*([0-9a-f-]{36})",
+            participation_response.data,
+        )
+        self.assertIsNotNone(participation_match)
+        participation_id = participation_match.group(1).decode()
+
+        # A different browser must not access this participation.
+        foreign_client = app.test_client()
+        foreign_page = foreign_client.get("/mesa/Mesa 1")
+        foreign_csrf_match = re.search(
+            rb'name="csrf_token" value="([^"]+)"',
+            foreign_page.data,
+        )
+        self.assertIsNotNone(foreign_csrf_match)
+        foreign_csrf = foreign_csrf_match.group(1).decode()
+
+        response = foreign_client.post(
+            f"/participaciones/{participation_id}/finalizar",
+            data={
+                "csrf_token": foreign_csrf,
+                "email": "ajeno@example.com",
+            },
+        )
+        self.assertEqual(response.status_code, 404)
+
+        # Replacing the participation invalidates its further operations.
+        response = owner_client.post(
+            f"/participaciones/{participation_id}/reemplazar",
+            data={"csrf_token": owner_csrf},
+        )
+        self.assertEqual(response.status_code, 200)
+
+        response = owner_client.post(
+            f"/participaciones/{participation_id}/finalizar",
+            data={
+                "csrf_token": owner_csrf,
+                "email": "espectador@example.com",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
 
 if __name__ == "__main__":
     unittest.main()

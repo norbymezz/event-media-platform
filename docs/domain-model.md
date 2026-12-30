@@ -16,6 +16,7 @@ El modelo representa tanto la planificación de un espectáculo como su ejecuci�
 | `FUNCTION_SEGMENT` | Registra la ocurrencia de un segmento durante una función concreta. |
 | `PARTICIPATION` | Representa la participación individual de una persona en una función. |
 | `AUTHORIZATION` | Registra los permisos otorgados o denegados por una participación. |
+| `DELIVERY_DESTINATION` | Registra un destino asociado a una participación para una entrega individual futura. |
 | `MEDIA_ASSET` | Representa un archivo audiovisual físico. |
 | `PRODUCTION` | Representa una producción audiovisual asociada a una función. |
 | `NORMALIZATION_PROFILE` | Define una configuración inmutable y versionada de normalización audiovisual. |
@@ -41,6 +42,7 @@ erDiagram
     FUNCTION }o--o{ MEDIA_ASSET : receives
 
     PARTICIPATION ||--o{ AUTHORIZATION : grants
+    PARTICIPATION ||--o{ DELIVERY_DESTINATION : has
     PARTICIPATION }o--o{ MEDIA_ASSET : contributes
 
     FUNCTION ||--o{ PRODUCTION : generates
@@ -428,6 +430,28 @@ La normalización no modifica ni reemplaza el activo original. Un fallo de ejecu
 
 El adaptador concreto `FFmpegMediaNormalizer` ejecuta FFmpeg para producir archivos normalizados. La ejecución automática y coordinada de los trabajos mediante un worker permanece pendiente.
 
+### 4.10 DELIVERY_DESTINATION
+
+Registra un destino asociado a una participación para una eventual entrega individual futura.
+
+Cada destino contiene:
+- `id`: identificador UUID propio.
+- `participation_id`: identificador de la participación asociada.
+- `channel`: canal de destino.
+- `value`: valor del destino, que no puede estar vacío.
+- `created_at`: fecha y hora de creación.
+- `updated_at`: fecha y hora de la última actualización.
+
+Los canales contemplados son `EMAIL`, `INSTAGRAM`, `X` y `WHATSAPP`.
+
+Una participación puede tener varios destinos, incluso del mismo canal. El modelo no impone unicidad sobre `participation_id`.
+
+El servicio de aplicación exige que la participación exista y continúe vigente para crear, consultar o actualizar sus destinos. Una actualización conserva la identidad del destino, su participación asociada y su fecha de creación.
+
+La persistencia SQLite establece una clave foránea hacia `PARTICIPATION` con eliminación en cascada.
+
+El registro de un destino no concede autorizaciones ni implica que se haya realizado una entrega o enviado una comunicación. La disponibilidad de un destino es independiente de las decisiones registradas en `AUTHORIZATION`.
+
 ## 5. Modelo temporal
 
 El modelo distingue tres niveles temporales.
@@ -562,6 +586,7 @@ Se encuentra implementada una infraestructura SQLite para:
 - Asociaciones entre funciones y QR (mesas).
 - Participaciones.
 - Autorizaciones e historial de decisiones.
+- Destinos de entrega asociados a participaciones.
 - Activos audiovisuales.
 - Asociaciones N:M entre participaciones y activos audiovisuales.
 - Relaciones ordenadas de derivación entre activos audiovisuales.
@@ -579,6 +604,8 @@ La persistencia de autorizaciones conserva cada decisión asociada a su particip
 El punto de entrada ejecutable y la interfaz web Flask están implementados. El circuito integral de captura y carga de videos se verificó desde un dispositivo móvil mediante HTTPS a través de un túnel de Cloudflare. La prueba no verificó el acceso mediante datos móviles.
 
 Las pruebas automatizadas incluyen verificaciones de concurrencia para el registro de decisiones de autorización.
+
+La interfaz web permite finalizar una participación después de recibir el video, siempre que exista una decisión explícita para `PUBLICATION` y se registre un destino de correo electrónico. La decisión puede ser de concesión o de denegación y permanece independiente de `INDIVIDUAL_DELIVERY`. El correo se crea o actualiza como destino de entrega individual futura. Esta operación no envía correos ni genera enlaces o producciones. El flujo está cubierto por pruebas automatizadas; también fue verificado manualmente desde un teléfono móvil.
 
 Continúan pendientes:
 

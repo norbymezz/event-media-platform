@@ -19,6 +19,8 @@ from flask import (
 )
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from event_media_platform.domain.entities import DeliveryChannel
+
 from event_media_platform.application.authorization_service import (
     AuthorizationService,
 )
@@ -82,6 +84,7 @@ def create_app(
     secure_cookie: bool = False,
     media_ingestion_service=None,
     media_delivery_service=None,
+    delivery_destination_service=None,
     participation_media: ParticipationMediaRepository | None = None,
 ) -> Flask:
     """Create the web application with explicitly supplied dependencies.
@@ -90,6 +93,7 @@ def create_app(
     deployments and tests that only provide participation and authorization.
     Upload requests receive HTTP 503 until that service is configured.
     Individual downloads receive HTTP 503 until the delivery service is configured.
+    The delivery destination service is optional until its web workflow is enabled.
     """
 
     if not isinstance(active_function_id, UUID):
@@ -108,6 +112,7 @@ def create_app(
     )
 
     app = Flask(__name__, template_folder="templates")
+    app.extensions["delivery_destination_service"] = delivery_destination_service
     app.config.update(
         SECRET_KEY=secret_key,
         SESSION_COOKIE_HTTPONLY=True,
@@ -211,6 +216,27 @@ def create_app(
             else []
         )
         has_received_media = bool(media_asset_ids)
+        publication_decided = authorization_status.get("PUBLICATION") is not None
+        delivery_destinations = (
+            delivery_destination_service.get_by_participation(current.id)
+            if current is not None
+            and has_received_media
+            and delivery_destination_service is not None
+            else []
+        )
+        email_destination = next(
+            (
+                destination
+                for destination in delivery_destinations
+                if destination.channel is DeliveryChannel.EMAIL
+            ),
+            None,
+        )
+        finalization_complete = (
+            has_received_media
+            and publication_decided
+            and email_destination is not None
+        )
         visible_authorization_purposes = (
             {"PUBLICATION": AUTHORIZATION_PURPOSES["PUBLICATION"]}
             if has_received_media
@@ -224,8 +250,12 @@ def create_app(
             authorization_purposes=visible_authorization_purposes,
             authorization_status=authorization_status,
             has_received_media=has_received_media,
+            publication_decided=publication_decided,
+            delivery_destinations=delivery_destinations,
+            finalization_complete=finalization_complete,
             csrf_token=session["csrf_token"],
             media_ingestion_enabled=media_ingestion_service is not None,
+            email_destination=email_destination,
         )
 
     @app.post("/mesa/<table_reference>/participar")
@@ -485,5 +515,82 @@ def create_app(
                 table_reference=participation.table_reference,
             )
         )
+
+    @app.post("/participaciones/<participation_id>/finalizar")
+    def finalize_participation(participation_id: str):
+        """Register the individual delivery destination after publication consent."""
+        validate_csrf()
+
+        if delivery_destination_service is None or participation_media is None:
+            abort(503)
+
+        try:
+            parsed_id = UUID(participation_id)
+        except (ValueError, TypeError):
+            abort(404)
+
+        participation = participations.get(parsed_id)
+
+        if (
+            participation is None
+            or participation.browser_reference != get_browser_reference()
+            or participation.function_id != active_function_id
+        ):
+            abort(404)
+
+        if not participation.is_current:
+            abort(409, description="Participation is no longer current")
+
+        if not participation_media.list_media_asset_ids(parsed_id):
+            abort(409, description="A video must be received first")
+
+        if get_authorization_status(parsed_id).get("PUBLICATION") is None:
+            abort(409, description="Publication decision is required")
+
+        email = request.form.get("email", "").strip()
+        if not email:
+            abort(400, description="An email address is required")
+
+        try:
+            destinations = delivery_destination_service.get_by_participation(
+                parsed_id
+            )
+            existing_email = next(
+                (
+                    destination
+                    for destination in destinations
+                    if destination.channel is DeliveryChannel.EMAIL
+                ),
+                None,
+            )
+
+            if existing_email is None:
+                delivery_destination_service.create(
+                    parsed_id,
+                    DeliveryChannel.EMAIL,
+                    email,
+                )
+            else:
+                updated = delivery_destination_service.update(
+                    parsed_id,
+                    existing_email.id,
+                    DeliveryChannel.EMAIL,
+                    email,
+                )
+                if updated is None:
+                    abort(409, description="The delivery destination could not be updated")
+        except PermissionError:
+            abort(409, description="Participation is no longer current")
+        except ValueError:
+            abort(400, description="Invalid delivery destination")
+
+        flash("El destino de entrega qued\u00f3 registrado.", "success")
+        return redirect(
+            url_for(
+                "show_table",
+                table_reference=participation.table_reference,
+            )
+        )
+
 
     return app
