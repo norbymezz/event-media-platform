@@ -36,6 +36,9 @@ from event_media_platform.infrastructure.persistence.sqlite_function_repository 
 from event_media_platform.infrastructure.persistence.sqlite_media_asset_repository import (
     SQLiteMediaAssetRepository,
 )
+from event_media_platform.infrastructure.persistence.sqlite_media_ingestion_repository import (
+    SQLiteMediaIngestionRepository,
+)
 from event_media_platform.infrastructure.persistence.sqlite_participation_media_repository import (
     SQLiteParticipationMediaRepository,
 )
@@ -190,17 +193,15 @@ def create_app_from_environment(
 
     media_assets = SQLiteMediaAssetRepository(database)
     participation_media = SQLiteParticipationMediaRepository(database)
+    media_ingestion_repository = SQLiteMediaIngestionRepository(database)
     media_storage = LocalFileMediaStorage(storage_path)
 
     media_ingestion_service = MediaIngestionService(
-        participations=participations,
-        authorizations=authorization_service,
+        ingestion_repository=media_ingestion_repository,
         validator=FFprobeMediaContentValidator(
             ffprobe_executable=ffprobe_executable,
         ),
         storage=media_storage,
-        media_assets=media_assets,
-        participation_media=participation_media,
     )
 
     media_delivery_service = MediaDeliveryService(

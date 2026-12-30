@@ -147,6 +147,57 @@ class MediaNormalizer(Protocol):
         ...
 
 
+class MediaIngestionRepository(Protocol):
+    """Atomic persistence contract for spectator media ingestion.
+
+    Implementations must coordinate reservations, participation state,
+    authorization decisions, media asset persistence and association.
+    """
+
+    def reserve(
+        self,
+        participation_id: UUID,
+        reservation_token: UUID,
+        created_at: datetime,
+        expires_at: datetime,
+    ) -> None:
+        """Reserve ingestion for a current, authorized participation.
+
+        Raise MediaIngestionConflict if the participation is not current,
+        delivery authorization is not granted, an original already exists,
+        or another unexpired reservation occupies the participation.
+        """
+        ...
+
+    def complete(
+        self,
+        participation_id: UUID,
+        reservation_token: UUID,
+        media_asset: MediaAsset,
+        storage_key: str,
+        completed_at: datetime,
+    ) -> None:
+        """Atomically persist the original asset and its participation link.
+
+        Revalidate all ingestion invariants within the transaction:
+        - The reservation exists, matches the token and has not expired.
+        - The participation is still current.
+        - The latest individual delivery authorization is granted.
+        - No other SPECTATOR_UPLOAD original is associated with the participation.
+
+        Raise MediaIngestionConflict if any precondition is no longer valid.
+        """
+        ...
+
+    def release(
+        self,
+        participation_id: UUID,
+        reservation_token: UUID,
+    ) -> None:
+        """Release a reservation only when its token matches."""
+        ...
+
+
 class MediaAssetRepository(Protocol):
     def add(self, media_asset: MediaAsset) -> None:
         ...

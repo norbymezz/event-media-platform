@@ -1,21 +1,22 @@
-"""Coordinación de la ingesta de originales aportados por espectadores."""
+"""Coordinación de la ingesta atómica de originales aportados por espectadores."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from typing import BinaryIO, Callable
 from uuid import UUID, uuid4
 
-from event_media_platform.application.authorization_service import (
-    AuthorizationService,
+from event_media_platform.application.media_ingestion_errors import (
+    MediaIngestionConflict,
 )
 from event_media_platform.application.ports import (
-    MediaAssetRepository,
     MediaContentValidator,
+    MediaIngestionRepository,
     MediaStorage,
-    ParticipationMediaRepository,
-    ParticipationRepository,
 )
 from event_media_platform.domain.entities import MediaAsset
+
+
+RESERVATION_DURATION = timedelta(minutes=60)
 
 
 class MediaIngestionError(RuntimeError):
@@ -33,34 +34,24 @@ class MediaIngestionError(RuntimeError):
 
 
 class MediaIngestionService:
-    """Valida, almacena y registra originales asociados a una participación."""
+    """Valida y almacena originales mediante una reserva transaccional."""
 
     def __init__(
         self,
-        participations: ParticipationRepository,
-        authorizations: AuthorizationService,
+        ingestion_repository: MediaIngestionRepository,
         validator: MediaContentValidator,
         storage: MediaStorage,
-        media_assets: MediaAssetRepository,
-        participation_media: ParticipationMediaRepository,
     ) -> None:
-        self._participations = participations
-        self._authorizations = authorizations
+        self._ingestion_repository = ingestion_repository
         self._validator = validator
         self._storage = storage
-        self._media_assets = media_assets
-        self._participation_media = participation_media
 
     def ingest(
         self,
         participation_id: UUID,
         content: bytes,
     ) -> MediaAsset:
-        """Conserva la interfaz anterior basada en bytes.
-
-        La implementación delega en la ruta de streaming para mantener
-        una única secuencia de validación, almacenamiento y compensación.
-        """
+        """Conserva la interfaz basada en bytes mediante la ruta de streaming."""
         if not isinstance(content, bytes):
             raise TypeError("Media content must be bytes")
 
@@ -74,52 +65,53 @@ class MediaIngestionService:
         participation_id: UUID,
         source: BinaryIO,
     ) -> MediaAsset:
-        """Ingiere un flujo reposicionable sin cargar el original completo.
+        """Ingiere un flujo reposicionable con confirmación atómica.
 
-        El flujo se valida desde el inicio y luego se reposiciona antes
-        de almacenarlo. Se requiere seek(0) para poder realizar ambas
-        operaciones sobre el mismo contenido.
+        La reserva comprueba las precondiciones iniciales. El repositorio
+        vuelve a validar participación, autorización y reserva al confirmar,
+        evitando aceptar una carga si esas condiciones cambiaron durante
+        la validación o el almacenamiento.
 
-        La persistencia del archivo, el activo y su asociación se coordina
-        mediante compensaciones; no constituye una transacción distribuida.
+        El archivo se elimina si la confirmación no llega a completarse.
         """
         if not callable(getattr(source, "read", None)):
             raise TypeError("Media source must provide read()")
 
-        try:
-            source.seek(0)
-        except (AttributeError, OSError, ValueError) as error:
-            raise ValueError(
-                "Media source must be seekable and support seek(0)"
-            ) from error
+        self._seek_source(
+            source,
+            "Media source must be seekable and support seek(0)",
+        )
 
-        participation = self._participations.get(participation_id)
+        created_at = datetime.now(timezone.utc)
+        reservation_token = uuid4()
 
-        if participation is None:
-            raise ValueError("Participation does not exist")
-        if not participation.is_current:
-            raise PermissionError("Participation is not current")
-        if not self._authorizations.is_granted(
+        self._ingestion_repository.reserve(
             participation_id,
-            "INDIVIDUAL_DELIVERY",
-        ):
-            raise PermissionError(
-                "Individual delivery is not authorized"
-            )
-
-        self._validator.validate_stream(source)
+            reservation_token,
+            created_at,
+            created_at + RESERVATION_DURATION,
+        )
 
         try:
-            source.seek(0)
-        except (AttributeError, OSError, ValueError) as error:
-            raise ValueError(
-                "Media source could not be repositioned after validation"
-            ) from error
+            self._validator.validate_stream(source)
+
+            self._seek_source(
+                source,
+                "Media source could not be repositioned after validation",
+            )
+        except Exception as error:
+            self._release_after_failure(
+                participation_id,
+                reservation_token,
+                error,
+                "Media validation failed",
+            )
+            raise
 
         media_asset = MediaAsset(
             id=uuid4(),
             provenance="SPECTATOR_UPLOAD",
-            created_at=datetime.now(timezone.utc),
+            created_at=created_at,
         )
 
         try:
@@ -128,49 +120,85 @@ class MediaIngestionService:
             self._raise_failure(
                 "Media storage failed",
                 error,
-                (lambda: self._storage.delete(media_asset.id),),
-            )
-
-        try:
-            self._media_assets.add(media_asset)
-        except Exception as error:
-            self._raise_failure(
-                "Media asset registration failed",
-                error,
                 (
-                    lambda: self._media_assets.delete(media_asset.id),
                     lambda: self._storage.delete(media_asset.id),
+                    lambda: self._ingestion_repository.release(
+                        participation_id,
+                        reservation_token,
+                    ),
                 ),
             )
 
         try:
-            self._participation_media.associate(
+            self._ingestion_repository.complete(
                 participation_id,
-                media_asset.id,
+                reservation_token,
+                media_asset,
+                str(media_asset.id),
+                datetime.now(timezone.utc),
             )
-        except Exception as error:
-            self._raise_failure(
-                "Media participation association failed",
+        except MediaIngestionConflict as error:
+            self._compensate_or_raise(
+                "Media ingestion conflict compensation failed",
                 error,
                 (
-                    lambda: self._participation_media.dissociate(
-                        participation_id,
-                        media_asset.id,
-                    ),
-                    lambda: self._media_assets.delete(media_asset.id),
                     lambda: self._storage.delete(media_asset.id),
+                    lambda: self._ingestion_repository.release(
+                        participation_id,
+                        reservation_token,
+                    ),
+                ),
+            )
+            raise
+        except Exception as error:
+            self._raise_failure(
+                "Media ingestion completion failed",
+                error,
+                (
+                    lambda: self._storage.delete(media_asset.id),
+                    lambda: self._ingestion_repository.release(
+                        participation_id,
+                        reservation_token,
+                    ),
                 ),
             )
 
         return media_asset
 
     @staticmethod
-    def _raise_failure(
+    def _seek_source(source: BinaryIO, message: str) -> None:
+        """Reposiciona el flujo y normaliza los errores de seek."""
+        try:
+            source.seek(0)
+        except (AttributeError, OSError, ValueError) as error:
+            raise ValueError(message) from error
+
+    def _release_after_failure(
+        self,
+        participation_id: UUID,
+        reservation_token: UUID,
+        cause: Exception,
+        message: str,
+    ) -> None:
+        """Libera la reserva y conserva el error original."""
+        self._compensate_or_raise(
+            message,
+            cause,
+            (
+                lambda: self._ingestion_repository.release(
+                    participation_id,
+                    reservation_token,
+                ),
+            ),
+        )
+
+    @staticmethod
+    def _compensate_or_raise(
         message: str,
         cause: Exception,
         compensations: tuple[Callable[[], None], ...],
     ) -> None:
-        """Ejecuta compensaciones en orden inverso y se detiene ante un fallo."""
+        """Ejecuta todas las compensaciones y conserva sus errores."""
         compensation_errors = []
 
         for compensation in compensations:
@@ -178,7 +206,28 @@ class MediaIngestionService:
                 compensation()
             except Exception as error:
                 compensation_errors.append(error)
-                break
+
+        if compensation_errors:
+            raise MediaIngestionError(
+                message,
+                cause,
+                tuple(compensation_errors),
+            ) from cause
+
+    @staticmethod
+    def _raise_failure(
+        message: str,
+        cause: Exception,
+        compensations: tuple[Callable[[], None], ...],
+    ) -> None:
+        """Compensa todos los efectos parciales y conserva el error original."""
+        compensation_errors = []
+
+        for compensation in compensations:
+            try:
+                compensation()
+            except Exception as error:
+                compensation_errors.append(error)
 
         raise MediaIngestionError(
             message,

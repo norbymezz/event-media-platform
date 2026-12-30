@@ -547,7 +547,7 @@ Una participación sustituida no puede incorporar nuevos medios, aunque conserve
 
 La autorización para `PUBLICATION` es independiente y no condiciona la ingesta ni la entrega individual.
 
-La ingesta se implementa mediante un servicio de aplicación que coordina contratos independientes de validación del contenido, almacenamiento, registro de activos y asociación con participaciones.
+La ingesta se implementa mediante un servicio de aplicación que coordina contratos independientes de validación del contenido, almacenamiento y persistencia transaccional de activos y asociaciones con participaciones. El repositorio SQLite reserva la participación mediante una transacción de escritura y establece una vigencia máxima de 60 minutos. Al confirmar, vuelve a comprobar la vigencia de la participación, la última decisión de autorización para `INDIVIDUAL_DELIVERY` y la inexistencia de otro original aportado por espectadores. La inserción del activo, su asociación y la eliminación de la reserva se realizan en una misma transacción SQLite.
 
 El servicio admite `ingest_stream()` para recibir un flujo reposicionable. Comprueba la participación y la autorización vigente, valida el contenido y reposiciona el flujo antes de almacenarlo. La interfaz `ingest()` para contenido recibido como `bytes` se conserva como operación compatible.
 
@@ -555,9 +555,9 @@ La validación audiovisual por streaming utiliza `FFprobeMediaContentValidator`.
 
 El almacenamiento físico local admite escritura por bloques y devuelve un recibo con el tamaño en bytes y la huella SHA-256 calculados durante la escritura. La operación evita sobrescribir archivos existentes y utiliza archivos temporales antes de publicar el resultado.
 
-Ante fallos, el servicio intenta compensar las operaciones realizadas en orden inverso. Si una compensación falla, interrumpe las siguientes y conserva el error original junto con los errores de compensación.
+Ante fallos, el servicio intenta ejecutar todas las compensaciones necesarias, incluso si alguna falla. Los errores de compensación se acumulan y se conservan junto con el error original.
 
-La coordinación no implica atomicidad transaccional entre los recursos involucrados. El endpoint HTTP de carga está integrado con el servicio de ingesta y verifica la sesión, su vigencia y la autorización correspondiente antes de procesar el archivo. El circuito integral de captura y carga de videos se verificó desde un dispositivo móvil mediante HTTPS a través de un túnel de Cloudflare; no se verificó el acceso mediante datos móviles.
+La persistencia del activo, su asociación con la participación y la liberación de la reserva son atómicas dentro de SQLite. El almacenamiento físico no forma parte de esa transacción: si falla la confirmación, el servicio intenta eliminar el archivo almacenado y liberar la reserva. El endpoint HTTP de carga verifica la sesión, la propiedad del navegador y la vigencia de la participación; la autorización individual y la exclusividad del original se verifican en el repositorio transaccional durante la reserva y la confirmación. El circuito integral de captura y carga de videos se verificó desde un dispositivo móvil mediante HTTPS a través de un túnel de Cloudflare; no se verificó el acceso mediante datos móviles.
 
 ### 9.2 Normalización audiovisual
 

@@ -24,6 +24,9 @@ from event_media_platform.domain.entities import DeliveryChannel
 from event_media_platform.application.authorization_service import (
     AuthorizationService,
 )
+from event_media_platform.application.media_ingestion_errors import (
+    MediaIngestionConflict,
+)
 from event_media_platform.application.media_ingestion_service import (
     MediaIngestionError,
 )
@@ -453,17 +456,6 @@ def create_app(
         if not participation.is_current:
             abort(409, description="Participation is no longer current")
 
-        if not authorization_service.is_granted(
-            parsed_id,
-            "INDIVIDUAL_DELIVERY",
-        ):
-            abort(403, description="Individual delivery is not authorized")
-
-        # A replacement is a new participation; each participation accepts
-        # at most one original media asset and keeps its own history.
-        if participation_media.list_media_asset_ids(parsed_id):
-            abort(409, description="This participation already has a received video")
-
         uploaded_file = request.files.get("file")
 
         if uploaded_file is None or not uploaded_file.filename:
@@ -487,12 +479,8 @@ def create_app(
             )
         except MediaContentValidationError:
             abort(400, description="The uploaded file is not a valid video")
-        except PermissionError:
-            # Distinguish a concurrent replacement from a missing consent.
-            latest_participation = participations.get(parsed_id)
-            if latest_participation is None or not latest_participation.is_current:
-                abort(409, description="Participation is no longer current")
-            abort(403, description="Individual delivery is not authorized")
+        except MediaIngestionConflict as error:
+            abort(409, description=str(error))
         except ValueError:
             abort(400, description="The uploaded video could not be accepted")
         except MediaIngestionError:

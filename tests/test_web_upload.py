@@ -5,6 +5,9 @@ from uuid import uuid4
 
 import pytest
 
+from event_media_platform.application.media_ingestion_errors import (
+    MediaIngestionConflict,
+)
 from event_media_platform.presentation.web.app import create_app
 
 
@@ -73,16 +76,31 @@ class FakeParticipationMediaRepository:
 
 
 class FakeMediaIngestionService:
-    def __init__(self, participation_media):
+    """Simulate atomic ingestion checks for web endpoint tests."""
+
+    def __init__(self, participation_media, authorizations):
         self.calls = []
         self.participation_media = participation_media
+        self.authorizations = authorizations
 
     def ingest_stream(self, participation_id, stream):
-        """Capture the stream and record its association after success."""
+        """Reject conflicts before recording a successful ingestion."""
+        if not self.authorizations.granted:
+            raise MediaIngestionConflict(
+                "Individual delivery is not authorized"
+            )
+
+        if self.participation_media.list_media_asset_ids(participation_id):
+            raise MediaIngestionConflict(
+                "This participation already has a received video"
+            )
+
+        content = stream.read()
+
         self.calls.append(
             {
                 "participation_id": participation_id,
-                "content": stream.read(),
+                "content": content,
             }
         )
         self.participation_media.associate(participation_id, uuid4())
@@ -107,7 +125,10 @@ def setup_upload():
     participations = FakeParticipationRepository(participation)
     authorizations = FakeAuthorizationRepository()
     participation_media = FakeParticipationMediaRepository()
-    ingestion = FakeMediaIngestionService(participation_media)
+    ingestion = FakeMediaIngestionService(
+        participation_media,
+        authorizations,
+    )
 
     app = create_app(
         functions=FakeFunctionReader(),
@@ -255,7 +276,7 @@ def test_upload_without_individual_delivery_authorization_is_rejected(setup_uplo
         content_type="multipart/form-data",
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 409
     assert ingestion.calls == []
 
 
@@ -433,14 +454,14 @@ def test_upload_storage_failure_returns_500(setup_upload, monkeypatch):
     assert b"Storage failure" not in response.data
 
 
-def test_upload_concurrent_authorization_revocation_returns_403(
+def test_upload_concurrent_authorization_revocation_returns_409(
     setup_upload,
     monkeypatch,
 ):
     client, participation, ingestion, authorizations, participations = setup_upload
 
     def reject_ingestion(participation_id, stream):
-        raise PermissionError("Authorization revoked")
+        raise MediaIngestionConflict("Authorization revoked")
 
     monkeypatch.setattr(ingestion, "ingest_stream", reject_ingestion)
 
@@ -453,7 +474,7 @@ def test_upload_concurrent_authorization_revocation_returns_403(
         content_type="multipart/form-data",
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 409
 
 
 def test_get_seekable_stream_size_rejects_non_seekable_stream():

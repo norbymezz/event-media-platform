@@ -108,6 +108,22 @@ CREATE INDEX IF NOT EXISTS
     ix_authorizations_participation
 ON authorizations (participation_id);
 
+CREATE TABLE IF NOT EXISTS media_ingestion_reservations (
+    participation_id TEXT PRIMARY KEY,
+    reservation_token TEXT NOT NULL UNIQUE
+        CHECK (length(trim(reservation_token)) > 0),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+
+    FOREIGN KEY (participation_id)
+        REFERENCES participations(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS
+    ix_media_ingestion_reservations_expiration
+ON media_ingestion_reservations (expires_at);
+
 CREATE TABLE IF NOT EXISTS media_assets (
     id TEXT PRIMARY KEY,
     provenance TEXT NOT NULL

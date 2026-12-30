@@ -174,8 +174,163 @@ class SQLiteDatabaseTests(unittest.TestCase):
                 "media_asset_derivations",
                 "participation_media_assets",
                 "media_normalization_jobs",
+                "media_ingestion_reservations",
             }.issubset(tables)
         )
+
+    def test_media_ingestion_reservations_constraints_and_cascade(self):
+        created_at = "2030-01-01T12:00:00+00:00"
+        expires_at = "2030-01-01T13:00:00+00:00"
+        reservation_token = str(uuid4())
+
+        with closing(self.database.connect()) as connection:
+            function_id = self.insert_function_and_table(connection)
+            participation_id = self.insert_participation(
+                connection,
+                function_id,
+            )
+
+            connection.execute(
+                """
+                INSERT INTO media_ingestion_reservations (
+                    participation_id,
+                    reservation_token,
+                    created_at,
+                    expires_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    participation_id,
+                    reservation_token,
+                    created_at,
+                    expires_at,
+                ),
+            )
+            connection.commit()
+
+            self.database.initialize()
+
+            persisted = connection.execute(
+                """
+                SELECT reservation_token, created_at, expires_at
+                FROM media_ingestion_reservations
+                WHERE participation_id = ?
+                """,
+                (participation_id,),
+            ).fetchone()
+
+            self.assertIsNotNone(persisted)
+            self.assertEqual(persisted["reservation_token"], reservation_token)
+            self.assertEqual(persisted["created_at"], created_at)
+            self.assertEqual(persisted["expires_at"], expires_at)
+
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(media_ingestion_reservations)"
+                )
+            }
+            self.assertTrue({
+                "participation_id",
+                "reservation_token",
+                "created_at",
+                "expires_at",
+            }.issubset(columns))
+
+            indexes = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA index_list(media_ingestion_reservations)"
+                )
+            }
+            self.assertIn(
+                "ix_media_ingestion_reservations_expiration",
+                indexes,
+            )
+
+            foreign_keys = connection.execute(
+                "PRAGMA foreign_key_list(media_ingestion_reservations)"
+            ).fetchall()
+            self.assertTrue(any(
+                row["table"] == "participations"
+                and row["from"] == "participation_id"
+                and row["to"] == "id"
+                for row in foreign_keys
+            ))
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    """
+                    INSERT INTO media_ingestion_reservations (
+                        participation_id,
+                        reservation_token,
+                        created_at,
+                        expires_at
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        participation_id,
+                        str(uuid4()),
+                        created_at,
+                        expires_at,
+                    ),
+                )
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    """
+                    INSERT INTO media_ingestion_reservations (
+                        participation_id,
+                        reservation_token,
+                        created_at,
+                        expires_at
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        str(uuid4()),
+                        reservation_token,
+                        created_at,
+                        expires_at,
+                    ),
+                )
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute(
+                    """
+                    INSERT INTO media_ingestion_reservations (
+                        participation_id,
+                        reservation_token,
+                        created_at,
+                        expires_at
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        participation_id,
+                        "   ",
+                        created_at,
+                        expires_at,
+                    ),
+                )
+
+            connection.execute(
+                "DELETE FROM participations WHERE id = ?",
+                (participation_id,),
+            )
+
+            remaining = connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM media_ingestion_reservations
+                WHERE participation_id = ?
+                """,
+                (participation_id,),
+            ).fetchone()[0]
+
+            self.assertEqual(remaining, 0)
 
     def test_media_normalization_jobs_constraints_and_initialize_preserves_data(self):
         created_at = "2030-01-01T12:00:00+00:00"

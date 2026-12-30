@@ -56,7 +56,7 @@ La interfaz web permite registrar ambas decisiones mediante acciones independien
 
 Las decisiones se vinculan exclusivamente con la participación correspondiente. Al reemplazar una participación, las autorizaciones anteriores permanecen en su historial y no se transfieren a la nueva.
 
-La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente. El servicio de aplicación admite la recepción mediante un flujo reposicionable (`ingest_stream`), además de conservar la interfaz compatible para contenido recibido como `bytes`.
+La ingesta requiere autorización vigente para `INDIVIDUAL_DELIVERY` y una participación que continúe vigente. El servicio reserva la participación durante un máximo de 60 minutos y vuelve a verificar ambas condiciones al confirmar la operación. La confirmación persiste el activo y su asociación con la participación dentro de una transacción SQLite. El servicio admite la recepción mediante un flujo reposicionable (`ingest_stream`), además de conservar la interfaz compatible para contenido recibido como `bytes`.
 
 ### Persistencia SQLite
 
@@ -168,7 +168,7 @@ La aplicación Flask permite:
 - Restringir el registro de autorizaciones al navegador propietario de una participación vigente.
 - Mostrar el formulario de carga de videos cuando existe una participación vigente y la autorización `INDIVIDUAL_DELIVERY` está concedida.
 - Recibir videos mediante `multipart/form-data` en `POST /participaciones/<participation_id>/media`.
-- Validar la propiedad del navegador, la vigencia de la participación y la autorización individual antes de aceptar el archivo.
+- Validar la propiedad del navegador y la vigencia de la participación en el endpoint. La autorización individual y la exclusividad del original se verifican transaccionalmente al reservar y confirmar la ingesta.
 - Transferir el contenido por streaming al servicio `MediaIngestionService`, sin cargar el archivo completo en memoria.
 - Responder con códigos HTTP específicos ante errores de validación, autorización, conflicto, tamaño y disponibilidad del servicio.
 - Ofrecer la finalización de la participación una vez recibido el video.
