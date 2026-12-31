@@ -571,7 +571,7 @@ El almacenamiento físico local admite escritura por bloques y devuelve un recib
 
 Ante fallos, el servicio intenta ejecutar todas las compensaciones necesarias, incluso si alguna falla. Los errores de compensación se acumulan y se conservan junto con el error original.
 
-La persistencia del activo, su asociación con la participación y la liberación de la reserva son atómicas dentro de SQLite. El almacenamiento físico no forma parte de esa transacción: si falla la confirmación, el servicio intenta eliminar el archivo almacenado y liberar la reserva. El endpoint HTTP de carga verifica la sesión, la propiedad del navegador y la vigencia de la participación; la autorización individual y la exclusividad del original se verifican en el repositorio transaccional durante la reserva y la confirmación. El circuito integral de captura e ingesta se verificó desde dispositivos móviles tanto en la red Wi-Fi local como mediante datos móviles, utilizando HTTPS a través de un Cloudflare Quick Tunnel temporal.
+La persistencia del activo, su asociación con la participación y la liberación de la reserva son atómicas dentro de SQLite. El almacenamiento físico no forma parte de esa transacción: si falla la confirmación, el servicio intenta eliminar el archivo almacenado y liberar la reserva. El endpoint HTTP de carga verifica la sesión, la propiedad del navegador y la vigencia de la participación; la autorización individual y la exclusividad del original se verifican en el repositorio transaccional durante la reserva y la confirmación. El 31/12/2026 se verificó desde un teléfono conectado mediante datos móviles, con acceso HTTPS a través de un Cloudflare Quick Tunnel temporal, el envío de un archivo de video, su ingesta y persistencia, y su recuperación posterior mediante el endpoint HTTP y `MediaDeliveryService`. La verificación no incluyó una comparación byte a byte mediante hashes. El túnel fue temporal y no constituye un despliegue permanente.
 
 ### 9.2 Normalización audiovisual
 
@@ -615,30 +615,26 @@ La persistencia de participaciones garantiza la exclusividad de una participaci�
 
 La persistencia de autorizaciones conserva cada decisión asociada a su participación y finalidad. La secuencia de decisiones se asigna de forma creciente e independiente por finalidad, y permite determinar el permiso vigente sin eliminar el historial.
 
-El punto de entrada ejecutable y la interfaz web Flask están implementados. El circuito integral de captura e ingesta se verificó desde dispositivos móviles mediante Wi-Fi local y datos móviles, utilizando HTTPS a través de un Cloudflare Quick Tunnel temporal. Este túnel permitió las pruebas de acceso externo, pero no constituye un despliegue permanente.
+El punto de entrada ejecutable y la interfaz web Flask están implementados. El acceso externo desde un teléfono mediante datos móviles y HTTPS a través de un Cloudflare Quick Tunnel temporal permitió verificar el envío, la ingesta, la persistencia y la recuperación posterior de un archivo de video. El túnel fue temporal y no constituye un despliegue permanente.
 
 Las pruebas automatizadas incluyen verificaciones de concurrencia para el registro de decisiones de autorización.
 
-La interfaz web permite finalizar una participación después de recibir el video, siempre que exista una decisión explícita para `PUBLICATION` y se registre un destino de correo electrónico. La decisión puede ser de concesión o de denegación y permanece independiente de `INDIVIDUAL_DELIVERY`. El correo se crea o actualiza como destino de entrega individual futura. Esta operación no envía correos ni genera enlaces o producciones. El flujo fue verificado manualmente desde un teléfono móvil. La cobertura HTTP automatizada del camino exitoso de finalización y de la validación de direcciones de correo electrónico está pendiente.
+La interfaz web permite finalizar una participación después de recibir el video, siempre que exista una decisión explícita para `PUBLICATION` y se registre un destino de correo electrónico. La decisión puede ser de concesión o de denegación y permanece independiente de `INDIVIDUAL_DELIVERY`. El correo se crea o actualiza como destino de entrega individual futura. Esta operación no envía correos ni genera enlaces o producciones. El flujo fue verificado manualmente desde un teléfono móvil.
 
 Continúan pendientes:
 
 **Operación y acceso**
 - La generación, administración e impresión de códigos QR físicos.
-- La definición de hosting, dominio, seguridad y despliegue permanente, si se decide realizarlo. El acceso mediante datos móviles ya fue probado con un Quick Tunnel temporal.
-- La implementación de un mecanismo controlado para reiniciar los datos de prueba, sin borrar indiscriminadamente la información persistente.
+- La definición de hosting, dominio, seguridad y despliegue permanente, si se decide realizarlo. El acceso externo mediante datos móviles ya fue probado con un Quick Tunnel temporal.
 
 **Experiencia y captura desde dispositivos móviles**
-- Centrar la vista previa de captura y ajustar su tamaño y posición a la pantalla.
-- Mejorar la accesibilidad de los botones.
-- Ocultar o deshabilitar en la interfaz del espectador la selección de videos pregrabados, priorizando la captura directa desde la cámara. El soporte interno de ingesta de archivos se conserva.
+- Verificar en dispositivos móviles reales los ajustes recientes de la vista previa, la disposición y accesibilidad de los botones, y la captura directa desde la cámara.
 
 **Ingesta y entrega**
-- Validar en el servidor la sintaxis de las direcciones de correo electrónico.
-- Incorporar pruebas HTTP del camino exitoso de finalización y del rechazo de direcciones inválidas.
 - Implementar el envío efectivo del enlace individual por correo electrónico.
 
 **Infraestructura de procesamiento audiovisual**
+- Implementar workers para la ejecución automática de los trabajos de normalización.
 - Persistir los perfiles de normalización y sus versiones como entidades independientes.
 
 **Política y etapa audiovisual posterior**

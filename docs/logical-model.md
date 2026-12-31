@@ -483,7 +483,7 @@ Representa un destino asociado a una participación para una eventual entrega in
 
 No se definen todavía:
 
-- Modelo físico de almacenamiento.
+- Definición y documentación integral del modelo físico de almacenamiento. Existen implementaciones de persistencia SQLite para distintos componentes del dominio; este documento no especifica exhaustivamente sus esquemas, índices, restricciones físicas ni estrategias de almacenamiento.
 - Entidades asociativas para representar las relaciones entre medios y producciones, funciones o participaciones cuando sean necesarias.
 - Catálogos definitivos de tipos y finalidades.
 - No se modela una identidad personal verificada de las personas participantes. El nombre descriptivo opcional se encuentra en evaluación y no constituye un requisito definido.
@@ -492,4 +492,4 @@ No se definen todavía:
 - Política de habilitación de activos derivados para su consumo según el resultado de conformidad.
 - Ejecución automatizada de los jobs de normalización.
 
-Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. La validación de contenido mediante FFprobe está integrada en el proceso de ingesta. La persistencia de jobs de normalización, informes de conformidad y activos derivados está implementada. Todavía están pendientes la persistencia específica de perfiles de normalización y un worker que coordine la ejecución completa de los jobs. Los workers constituyen infraestructura de procesamiento que conecta la ingesta de la primera etapa con el procesamiento audiovisual posterior. La política general de habilitación de activos derivados para su consumo también está pendiente de definición. El correo electrónico se modela como destino de entrega y no como identidad personal.
+Los contratos de dominio y aplicación para la ejecución técnica de normalización y la validación de conformidad están definidos. FFprobe está integrado en la ingesta para la inspección técnica del contenido, y el adaptador FFmpeg para la normalización está implementado y probado. La persistencia SQLite de jobs de normalización, leases, informes de conformidad y activos derivados está implementada. Sigue pendiente la persistencia independiente de perfiles y versiones de normalización, así como un worker que coordine automáticamente la ejecución completa de los jobs. Los workers constituyen infraestructura de procesamiento que conecta la ingesta de la primera etapa con el procesamiento audiovisual posterior. Los resultados NON_COMPLIANT e INDETERMINATE se conservan para diagnóstico y no deben confundirse con resultados conformes. La existencia de un activo derivado no implica que esté habilitado para su consumo; la política general de habilitación según el estado de conformidad sigue pendiente de definición. El correo electrónico se modela como destino de entrega y no como identidad personal.

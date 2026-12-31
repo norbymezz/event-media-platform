@@ -63,7 +63,7 @@ Una vez recibida y almacenada correctamente la grabación, el sistema registra e
 
 Se conserva el archivo original para que pueda utilizarse en etapas posteriores de procesamiento.
 
-**Estado actual:** la recepción, validación y almacenamiento del video, su asociación con la participación y la conservación del original están implementados. El flujo se verificó desde un teléfono mediante acceso HTTPS. La infraestructura de recepción admite archivos de video y contempla su validación técnica.
+**Estado actual:** la recepción, validación y almacenamiento del video, su asociación con la participación y la conservación del original están implementados. El flujo se verificó desde un teléfono mediante acceso HTTPS a través de un Cloudflare Quick Tunnel temporal. La prueba incluyó la captura directa desde la cámara del teléfono, el envío mediante datos móviles, la ingesta y persistencia del video y su recuperación posterior mediante el endpoint HTTP y MediaDeliveryService. La infraestructura de recepción admite archivos de video y contempla su validación técnica.
 
 ### 2.5. Finalización de la participación
 
@@ -89,7 +89,7 @@ La plataforma contempla una etapa de validación y normalización audiovisual. E
 
 Actualmente se utilizan herramientas de FFmpeg y FFprobe para estas tareas. La validación técnica permite detectar, entre otras cuestiones, archivos que no contienen una pista de video válida o cuyo contenido no puede ser inspeccionado correctamente.
 
-**Estado actual:** la validación técnica durante la ingesta y el adaptador de normalización están implementados y probados. También está implementada la persistencia de los trabajos de normalización y de sus resultados. Falta desarrollar el proceso automático que tome esos trabajos y ejecute su procesamiento sin intervención manual. También está pendiente completar la gestión persistente de los perfiles y sus versiones.
+**Estado actual:** la validación técnica durante la ingesta, el adaptador de normalización y la persistencia de los trabajos de normalización y sus resultados están implementados y probados. También está implementada la persistencia de leases, informes de conformidad y activos derivados. Sigue pendiente la persistencia independiente de los perfiles y sus versiones de normalización, así como el desarrollo de workers que coordinen automáticamente la ejecución de los trabajos. Los resultados no conformes o indeterminados se conservan para diagnóstico y no deben confundirse con resultados conformes.
 
 ### 3.2. Sincronización con el audio del espectáculo
 
@@ -123,7 +123,7 @@ El destino registrado durante la participación permitirá realizar esa entrega,
 
 El enlace deberá permitir acceder al resultado correspondiente sin que sea necesario que el espectador vuelva al establecimiento.
 
-**Estado actual:** están implementados el registro del destino y la recuperación del archivo original mediante el servicio de entrega. Todavía no está implementada la generación del video individual compuesto ni el envío automático del enlace por correo electrónico.
+**Estado actual:** están implementados el registro del destino de entrega y la recuperación del archivo original mediante el endpoint HTTP y MediaDeliveryService. Todavía no está implementada la generación del video individual compuesto ni el envío automático del enlace por correo electrónico.
 
 Por lo tanto, la descarga del original disponible actualmente no debe confundirse con la entrega final prevista para el espectador.
 
@@ -192,13 +192,13 @@ En una función con muchos participantes, la capacidad de recepción de archivos
 
 ### 5.4. Acceso HTTPS y Cloudflare
 
-Durante las pruebas se utilizó Cloudflare Tunnel para acceder desde teléfonos externos a la aplicación que se ejecutaba en el equipo local.
+Durante las pruebas se utilizó Cloudflare Quick Tunnel para acceder desde teléfonos externos a la aplicación Flask que se ejecutaba en el equipo local.
 
 Este mecanismo proporcionó una dirección HTTPS temporal sin necesidad de contratar un servidor público ni configurar directamente el acceso desde Internet al equipo de pruebas.
 
-El uso de HTTPS también permitió realizar las pruebas de captura desde la cámara del teléfono mediante el navegador.
+El acceso HTTPS permitió verificar desde un teléfono conectado mediante datos móviles el flujo de captura directa desde la cámara, envío e ingesta del video.
 
-Cloudflare se utiliza actualmente como una solución provisoria de acceso remoto para pruebas. No constituye por sí mismo el alojamiento permanente de la aplicación ni reemplaza la infraestructura necesaria para una operación estable.
+Cloudflare se utilizó como solución provisoria de acceso remoto para pruebas. El túnel temporal no constituye un despliegue permanente ni reemplaza la infraestructura necesaria para una operación estable.
 
 Para una instalación definitiva deberá definirse cómo se ofrecerá el acceso HTTPS: mediante un dominio propio y un servicio de alojamiento público, mediante un servidor del establecimiento con conectividad adecuada o mediante otra solución equivalente.
 
@@ -321,7 +321,7 @@ Una vez instalada la plataforma, el flujo operativo previsto para una función s
 10. Se entregan los resultados a los participantes que hayan autorizado esa finalidad.
 11. Se selecciona el material autorizado para las publicaciones públicas.
 
-En la etapa actual, los primeros seis pasos cuentan con distintos grados de implementación y verificación. Los procesos posteriores de producción, entrega final y publicación todavía requieren desarrollo.
+En la etapa actual, los primeros seis pasos cuentan con distintos grados de implementación y verificación. Se verificaron desde dispositivos móviles el acceso, la participación, las autorizaciones, la captura directa desde la cámara, el envío y la recuperación del archivo original. Estas pruebas técnicas no equivalen todavía a una operación integral durante una función real. Los procesos posteriores de producción, entrega final y publicación todavía requieren desarrollo.
 
 La operación real también deberá contemplar la supervisión de las cargas, la disponibilidad de espacio, los problemas de conectividad y la posibilidad de que algunos participantes no completen el proceso.
 
@@ -335,8 +335,11 @@ La siguiente tabla resume el estado funcional de la plataforma.
 | Acceso web desde teléfonos | Implementado y verificado |
 | Creación y reemplazo de participaciones | Implementado y verificado |
 | Registro de autorizaciones independientes | Implementado y verificado |
-| Captura y recepción de videos desde dispositivos móviles | Implementada y verificada en pruebas |
+| Captura y recepción de videos desde dispositivos móviles | Implementada y verificada mediante pruebas técnicas desde teléfonos |
 | Validación técnica de los videos | Implementada y probada |
+| Persistencia de trabajos de normalización y leases | Implementada |
+| Persistencia de informes de conformidad y activos derivados | Implementada |
+| Gestión persistente de perfiles y versiones de normalización | Pendiente |
 | Almacenamiento de originales y asociación con participaciones | Implementado y verificado |
 | Registro del destino de entrega | Implementado |
 | Recuperación del archivo original | Implementada |
@@ -365,7 +368,7 @@ Una primera etapa podría concentrarse en:
 - Registrar correctamente las autorizaciones.
 - Contar con almacenamiento suficiente y copias de seguridad.
 
-Esta instalación permitiría poner a prueba la participación de los espectadores y la recepción del material durante funciones reales.
+Esta instalación permitiría probar la participación de los espectadores y la recepción del material durante funciones reales. Las pruebas técnicas realizadas hasta ahora verifican componentes del circuito desde dispositivos móviles, pero no sustituyen esa validación operativa en el establecimiento.
 
 La segunda etapa podría incorporar el procesamiento automático, la sincronización con el audio del espectáculo, la composición de los videos individuales y su entrega.
 
