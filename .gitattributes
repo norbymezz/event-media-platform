@@ -1,3 +1,5 @@
 docs/operations/*.md text eol=lf
+AGENTS.md text eol=lf
+src/event_media_platform/presentation/web/templates/mesa.html text eol=lf
 docs/verification/mobile-ingestion-flow.md text eol=lf
 .gitattributes text eol=lf
