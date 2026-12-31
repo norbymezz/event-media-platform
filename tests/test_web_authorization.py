@@ -3,8 +3,10 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
+from event_media_platform.domain.entities import DeliveryChannel
 from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
     SQLiteAuthorizationRepository,
 )
@@ -33,6 +35,30 @@ class FakeParticipationMediaRepository:
         self.associations.setdefault(participation_id, []).append(media_asset_id)
 
 
+class FakeDeliveryDestinationService:
+    """Keep delivery destinations in memory for endpoint tests."""
+
+    def __init__(self):
+        self.destinations = {}
+
+    def get_by_participation(self, participation_id):
+        return list(self.destinations.get(participation_id, []))
+
+    def create(self, participation_id, channel, value):
+        destination = SimpleNamespace(
+            id=uuid4(), channel=channel, value=value
+        )
+        self.destinations.setdefault(participation_id, []).append(destination)
+        return destination
+
+    def update(self, participation_id, destination_id, channel, value):
+        for destination in self.destinations.get(participation_id, []):
+            if destination.id == destination_id:
+                destination.channel = channel
+                destination.value = value
+                return destination
+        return None
+
 class WebAuthorizationTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -45,6 +71,7 @@ class WebAuthorizationTests(unittest.TestCase):
         self.participations = SQLiteParticipationRepository(self.database)
         self.authorizations = SQLiteAuthorizationRepository(self.database)
         self.participation_media = FakeParticipationMediaRepository()
+        self.delivery_destinations = FakeDeliveryDestinationService()
 
         self.function_id = uuid4()
         self.table_reference = "Mesa 1"
@@ -65,6 +92,7 @@ class WebAuthorizationTests(unittest.TestCase):
             active_function_id=self.function_id,
             secret_key="test-secret-key",
             participation_media=self.participation_media,
+            delivery_destination_service=self.delivery_destinations,
         )
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()
@@ -110,6 +138,13 @@ class WebAuthorizationTests(unittest.TestCase):
     def record_received_media(self, participation):
         """Represent a successfully persisted original and its association."""
         self.participation_media.associate(participation.id, uuid4())
+
+    def submit_finalization(self, participation, token, email, client=None):
+        client = client or self.client
+        return client.post(
+            f"/participaciones/{participation.id}/finalizar",
+            data={"csrf_token": token, "email": email},
+        )
 
     def submit_decision(
         self,
@@ -376,6 +411,92 @@ class WebAuthorizationTests(unittest.TestCase):
             [],
         )
 
+
+    def test_finalization_accepts_individual_grant_and_publication_denial(self):
+        participation, token = self.create_current_participation()
+        self.record_received_media(participation)
+
+        response = self.submit_decision(
+            participation, token, "INDIVIDUAL_DELIVERY", "grant"
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.submit_decision(
+            participation, token, "PUBLICATION", "deny"
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.submit_finalization(
+            participation, token, "persona@example.com"
+        )
+        self.assertEqual(response.status_code, 302)
+        destinations = self.delivery_destinations.get_by_participation(
+            participation.id
+        )
+        self.assertEqual(len(destinations), 1)
+        self.assertEqual(destinations[0].value, "persona@example.com")
+
+        page = self.client.get(f"/mesa/{self.table_reference}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(
+            b"La participaci\xc3\xb3n qued\xc3\xb3 finalizada.",
+            page.data,
+        )
+
+    def test_finalization_requires_individual_delivery_authorization(self):
+        participation, token = self.create_current_participation()
+        self.record_received_media(participation)
+        self.submit_decision(participation, token, "PUBLICATION", "deny")
+        self.delivery_destinations.create(
+            participation.id, DeliveryChannel.EMAIL, "previo@example.com"
+        )
+
+        response = self.submit_finalization(
+            participation, token, "persona@example.com"
+        )
+        self.assertEqual(response.status_code, 409)
+
+        page = self.client.get(f"/mesa/{self.table_reference}")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn(
+            b"La participaci\xc3\xb3n qued\xc3\xb3 finalizada.",
+            page.data,
+        )
+        destinations = self.delivery_destinations.get_by_participation(
+            participation.id
+        )
+        self.assertEqual(destinations[0].value, "previo@example.com")
+
+    def test_latest_individual_delivery_denial_blocks_finalization(self):
+        participation, token = self.create_current_participation()
+        self.record_received_media(participation)
+        self.submit_decision(participation, token, "INDIVIDUAL_DELIVERY", "grant")
+        self.submit_decision(participation, token, "INDIVIDUAL_DELIVERY", "deny")
+        self.submit_decision(participation, token, "PUBLICATION", "deny")
+
+        response = self.submit_finalization(
+            participation, token, "persona@example.com"
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.delivery_destinations.get_by_participation(participation.id),
+            [],
+        )
+
+    def test_finalization_rejects_invalid_email(self):
+        participation, token = self.create_current_participation()
+        self.record_received_media(participation)
+        self.submit_decision(participation, token, "INDIVIDUAL_DELIVERY", "grant")
+        self.submit_decision(participation, token, "PUBLICATION", "deny")
+
+        response = self.submit_finalization(
+            participation, token, "not-an-email"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.delivery_destinations.get_by_participation(participation.id),
+            [],
+        )
 
 if __name__ == "__main__":
     unittest.main()

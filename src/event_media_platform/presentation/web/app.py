@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import re
 import secrets
 from io import BytesIO
 from uuid import UUID
@@ -237,6 +238,7 @@ def create_app(
         )
         finalization_complete = (
             has_received_media
+            and authorization_status.get("INDIVIDUAL_DELIVERY") is True
             and publication_decided
             and email_destination is not None
         )
@@ -532,12 +534,16 @@ def create_app(
         if not participation_media.list_media_asset_ids(parsed_id):
             abort(409, description="A video must be received first")
 
-        if get_authorization_status(parsed_id).get("PUBLICATION") is None:
+        authorization_status = get_authorization_status(parsed_id)
+        if authorization_status.get("INDIVIDUAL_DELIVERY") is not True:
+            abort(409, description="Individual delivery authorization is required")
+
+        if authorization_status.get("PUBLICATION") is None:
             abort(409, description="Publication decision is required")
 
         email = request.form.get("email", "").strip()
-        if not email:
-            abort(400, description="An email address is required")
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            abort(400, description="A valid email address is required")
 
         try:
             destinations = delivery_destination_service.get_by_participation(
