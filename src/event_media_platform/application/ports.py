@@ -130,6 +130,29 @@ class DeliveryDestinationRepository(Protocol):
         ...
 
 
+class NormalizationProfileRepository(Protocol):
+    """Persistence contract for immutable, versioned normalization profiles."""
+
+    def create_if_absent(
+        self,
+        profile: NormalizationProfile,
+    ) -> NormalizationProfile:
+        """Persist a profile version or return its identical existing version.
+
+        Raise ValueError if the identity already exists with different
+        configuration. Never overwrite an existing profile version.
+        """
+        ...
+
+    def get(
+        self,
+        profile_id: str,
+        version: str,
+    ) -> NormalizationProfile | None:
+        """Return the exact profile version, or None when it is absent."""
+        ...
+
+
 class MediaNormalizer(Protocol):
     """Puerto técnico para transformar e inspeccionar contenido audiovisual.
 

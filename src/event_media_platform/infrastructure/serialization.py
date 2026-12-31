@@ -1,4 +1,5 @@
 from datetime import datetime
+from fractions import Fraction
 from uuid import UUID
 
 from event_media_platform.domain.entities import (
@@ -8,10 +9,53 @@ from event_media_platform.domain.entities import (
     MediaTechnicalMetadata,
     NormalizationCheck,
     NormalizationCheckStatus,
+    NormalizationProfile,
     NormalizationValidationReport,
     Participation,
     VideoStreamMetadata,
 )
+
+
+def normalization_profile_to_dict(
+    profile: NormalizationProfile,
+) -> dict:
+    return {
+        "profile_id": profile.profile_id,
+        "version": profile.version,
+        "container": profile.container,
+        "video_codec": profile.video_codec,
+        "pixel_format": profile.pixel_format,
+        "bit_depth": profile.bit_depth,
+        "max_width": profile.max_width,
+        "max_height": profile.max_height,
+        "max_frame_rate_numerator": profile.max_frame_rate.numerator,
+        "max_frame_rate_denominator": profile.max_frame_rate.denominator,
+        "audio_codec": profile.audio_codec,
+        "audio_sample_rate_hz": profile.audio_sample_rate_hz,
+        "orientation_policy": profile.orientation_policy,
+        "scaling_policy": profile.scaling_policy,
+    }
+
+
+def normalization_profile_from_dict(data: dict) -> NormalizationProfile:
+    return NormalizationProfile(
+        profile_id=data["profile_id"],
+        version=data["version"],
+        container=data["container"],
+        video_codec=data["video_codec"],
+        pixel_format=data["pixel_format"],
+        bit_depth=data["bit_depth"],
+        max_width=data["max_width"],
+        max_height=data["max_height"],
+        max_frame_rate=Fraction(
+            data["max_frame_rate_numerator"],
+            data["max_frame_rate_denominator"],
+        ),
+        audio_codec=data["audio_codec"],
+        audio_sample_rate_hz=data["audio_sample_rate_hz"],
+        orientation_policy=data["orientation_policy"],
+        scaling_policy=data["scaling_policy"],
+    )
 
 
 def participation_to_dict(entity: Participation) -> dict:

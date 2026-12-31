@@ -5,3 +5,4 @@ docs/verification/mobile-ingestion-flow.md text eol=lf
 .gitattributes text eol=lf
 .github/workflows/*.yml text eol=lf
 .github/workflows/*.yaml text eol=lf
+*.py text eol=lf

@@ -2,6 +2,7 @@
 import json
 import unittest
 from datetime import datetime, timezone
+from fractions import Fraction
 from uuid import uuid4
 
 from event_media_platform.domain.entities import (
@@ -11,6 +12,7 @@ from event_media_platform.domain.entities import (
     MediaTechnicalMetadata,
     NormalizationCheck,
     NormalizationCheckStatus,
+    NormalizationProfile,
     NormalizationValidationReport,
     NormalizationValidationStatus,
     Participation,
@@ -23,6 +25,8 @@ from event_media_platform.infrastructure.serialization import (
     media_asset_to_dict,
     normalization_check_from_dict,
     normalization_check_to_dict,
+    normalization_profile_from_dict,
+    normalization_profile_to_dict,
     normalization_validation_report_from_dict,
     normalization_validation_report_to_dict,
     participation_from_dict,
@@ -48,6 +52,60 @@ class TestSerialization(unittest.TestCase):
         restored = from_dict(decoded)
 
         self.assertEqual(restored, entity)
+
+    def test_normalization_profile_round_trip(self):
+        profile = NormalizationProfile(
+            profile_id="CANONICAL_VIDEO",
+            version="1.0",
+            container="mp4",
+            video_codec="h264",
+            pixel_format="yuv420p",
+            bit_depth=8,
+            max_width=1920,
+            max_height=1080,
+            max_frame_rate=Fraction(30000, 1001),
+            audio_codec="aac",
+            audio_sample_rate_hz=48000,
+        )
+
+        serialized = normalization_profile_to_dict(profile)
+
+        self.assertEqual(
+            serialized["max_frame_rate_numerator"], 30000
+        )
+        self.assertEqual(
+            serialized["max_frame_rate_denominator"], 1001
+        )
+
+        self.assert_json_round_trip(
+            profile,
+            normalization_profile_to_dict,
+            normalization_profile_from_dict,
+        )
+
+    def test_normalization_profile_without_audio_round_trip(self):
+        profile = NormalizationProfile(
+            profile_id="VIDEO_ONLY",
+            version="1.0",
+            container="mp4",
+            video_codec="h264",
+            pixel_format="yuv420p",
+            bit_depth=8,
+            max_width=1920,
+            max_height=1080,
+            max_frame_rate=Fraction(30, 1),
+        )
+
+        serialized = normalization_profile_to_dict(profile)
+
+        self.assertIsNone(serialized["audio_codec"])
+        self.assertIsNone(serialized["audio_sample_rate_hz"])
+
+        self.assert_json_round_trip(
+            profile,
+            normalization_profile_to_dict,
+            normalization_profile_from_dict,
+        )
 
     def test_participation_round_trip(self):
         entity = Participation(

@@ -181,6 +181,15 @@ CREATE TABLE IF NOT EXISTS participation_media_assets (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS normalization_profiles (
+    profile_id TEXT NOT NULL
+        CHECK (length(trim(profile_id)) > 0),
+    version TEXT NOT NULL
+        CHECK (length(trim(version)) > 0),
+    profile_json TEXT NOT NULL,
+    PRIMARY KEY (profile_id, version)
+);
+
 CREATE TABLE IF NOT EXISTS media_normalization_jobs (
     id TEXT PRIMARY KEY,
     original_media_asset_id TEXT NOT NULL,
