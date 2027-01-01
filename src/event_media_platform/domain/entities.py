@@ -976,6 +976,212 @@ class MediaNormalizationJob:
                 )
 
 
+class MediaNormalizationAttemptStatus(str, Enum):
+    """Persistent states of an individual normalization execution."""
+
+    PROCESSING = "PROCESSING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    LEASE_EXPIRED = "LEASE_EXPIRED"
+
+
+@dataclass(frozen=True, slots=True)
+class MediaNormalizationAttempt:
+    """Immutable record of one claimed normalization execution."""
+
+    id: UUID
+    job_id: UUID
+    attempt_number: int
+    lease_token: UUID
+    started_at: datetime
+    lease_expires_at: datetime
+    status: MediaNormalizationAttemptStatus
+    finished_at: datetime | None = None
+    failure_reason: str | None = None
+    storage_key: str | None = None
+    size_bytes: int | None = None
+    sha256: str | None = None
+    validation_report: NormalizationValidationReport | None = None
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("id", self.id),
+            ("job_id", self.job_id),
+            ("lease_token", self.lease_token),
+        ):
+            if not isinstance(value, UUID):
+                raise TypeError(f"{name} must be UUID")
+
+        if (
+            isinstance(self.attempt_number, bool)
+            or not isinstance(self.attempt_number, int)
+        ):
+            raise TypeError("attempt_number must be an integer")
+
+        if self.attempt_number < 1:
+            raise ValueError("attempt_number must be positive")
+
+        if not isinstance(self.status, MediaNormalizationAttemptStatus):
+            raise TypeError(
+                "status must be MediaNormalizationAttemptStatus"
+            )
+
+        for name, value in (
+            ("started_at", self.started_at),
+            ("lease_expires_at", self.lease_expires_at),
+            ("finished_at", self.finished_at),
+        ):
+            if value is not None and (
+                not isinstance(value, datetime)
+                or value.tzinfo is None
+                or value.utcoffset() is None
+            ):
+                raise ValueError(
+                    f"{name} must be a timezone-aware datetime"
+                )
+
+        if self.lease_expires_at <= self.started_at:
+            raise ValueError(
+                "lease_expires_at must be later than started_at"
+            )
+
+        if (
+            self.finished_at is not None
+            and self.finished_at < self.started_at
+        ):
+            raise ValueError(
+                "finished_at cannot precede started_at"
+            )
+
+        if self.failure_reason is not None:
+            if not isinstance(self.failure_reason, str):
+                raise TypeError("failure_reason must be a string or None")
+            if not self.failure_reason.strip():
+                raise ValueError("failure_reason cannot be empty")
+
+        metadata = (
+            self.storage_key,
+            self.size_bytes,
+            self.sha256,
+        )
+        metadata_present = tuple(value is not None for value in metadata)
+
+        if any(metadata_present) and not all(metadata_present):
+            raise ValueError(
+                "storage_key, size_bytes and sha256 must be provided together"
+            )
+
+        if self.storage_key is not None:
+            if not isinstance(self.storage_key, str):
+                raise TypeError("storage_key must be a string")
+            if not self.storage_key.strip():
+                raise ValueError("storage_key cannot be empty")
+
+        if self.size_bytes is not None:
+            if (
+                isinstance(self.size_bytes, bool)
+                or not isinstance(self.size_bytes, int)
+            ):
+                raise TypeError("size_bytes must be an integer")
+            if self.size_bytes < 0:
+                raise ValueError("size_bytes cannot be negative")
+
+        if self.sha256 is not None:
+            if not isinstance(self.sha256, str):
+                raise TypeError("sha256 must be a string")
+            if (
+                len(self.sha256) != 64
+                or any(
+                    character not in "0123456789abcdefABCDEF"
+                    for character in self.sha256
+                )
+            ):
+                raise ValueError("sha256 must contain 64 hexadecimal characters")
+
+        if (
+            self.validation_report is not None
+            and not isinstance(
+                self.validation_report,
+                NormalizationValidationReport,
+            )
+        ):
+            raise TypeError(
+                "validation_report must be NormalizationValidationReport or None"
+            )
+
+        if self.status == MediaNormalizationAttemptStatus.PROCESSING:
+            if self.finished_at is not None:
+                raise ValueError("PROCESSING cannot have finished_at")
+            if self.failure_reason is not None:
+                raise ValueError("PROCESSING cannot have failure_reason")
+            if self.validation_report is not None:
+                raise ValueError("PROCESSING cannot have validation_report")
+
+        elif self.status == MediaNormalizationAttemptStatus.COMPLETED:
+            if self.finished_at is None:
+                raise ValueError("COMPLETED requires finished_at")
+            if self.failure_reason is not None:
+                raise ValueError("COMPLETED cannot have failure_reason")
+            if self.validation_report is None:
+                raise ValueError("COMPLETED requires validation_report")
+            if not all(metadata_present):
+                raise ValueError("COMPLETED requires storage metadata")
+
+        elif self.status == MediaNormalizationAttemptStatus.FAILED:
+            if self.finished_at is None:
+                raise ValueError("FAILED requires finished_at")
+            if self.failure_reason is None:
+                raise ValueError("FAILED requires failure_reason")
+            if self.validation_report is not None:
+                raise ValueError("FAILED cannot have validation_report")
+
+        elif self.status == MediaNormalizationAttemptStatus.LEASE_EXPIRED:
+            if self.finished_at is None:
+                raise ValueError("LEASE_EXPIRED requires finished_at")
+            if self.validation_report is not None:
+                raise ValueError(
+                    "LEASE_EXPIRED cannot have validation_report"
+                )
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizationJobClaim:
+    """A job and the attempt created by one successful claim."""
+
+    job: MediaNormalizationJob
+    attempt: MediaNormalizationAttempt
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.job, MediaNormalizationJob):
+            raise TypeError("job must be MediaNormalizationJob")
+
+        if not isinstance(self.attempt, MediaNormalizationAttempt):
+            raise TypeError(
+                "attempt must be MediaNormalizationAttempt"
+            )
+
+        if self.job.status != MediaNormalizationJobStatus.PROCESSING:
+            raise ValueError("job must be PROCESSING")
+
+        if self.attempt.status != MediaNormalizationAttemptStatus.PROCESSING:
+            raise ValueError("attempt must be PROCESSING")
+
+        if self.job.id != self.attempt.job_id:
+            raise ValueError("job and attempt identifiers do not match")
+
+        if self.job.attempt_count != self.attempt.attempt_number:
+            raise ValueError("job and attempt numbers do not match")
+
+        if self.job.lease_token != self.attempt.lease_token:
+            raise ValueError("job and attempt lease tokens do not match")
+
+        if self.job.started_at != self.attempt.started_at:
+            raise ValueError("job and attempt start times do not match")
+
+        if self.job.lease_expires_at != self.attempt.lease_expires_at:
+            raise ValueError("job and attempt lease expirations do not match")
+
+
 class DeliveryChannel(str, Enum):
     """Supported channels for individual media delivery."""
 

@@ -6,6 +6,7 @@ from event_media_platform.domain.entities import (
     Authorization,
     DeliveryDestination,
     MediaAsset,
+    MediaNormalizationAttempt,
     MediaNormalizationJob,
     NormalizationValidationReport,
     NormalizationExecutionResult,
@@ -301,6 +302,26 @@ class MediaContentValidator(Protocol):
     def validate_stream(self, source: BinaryIO) -> None:
         """Valida un flujo binario consumiéndolo por bloques."""
         ...
+
+
+@runtime_checkable
+class MediaNormalizationAttemptRepository(Protocol):
+    """Read-only access to normalization attempt history."""
+
+    def get(
+        self,
+        attempt_id: UUID,
+    ) -> MediaNormalizationAttempt | None:
+        """Return an attempt by identifier."""
+        ...
+
+    def get_by_job(
+        self,
+        job_id: UUID,
+    ) -> tuple[MediaNormalizationAttempt, ...]:
+        """Return a job's attempts ordered by attempt number."""
+        ...
+
 
 @runtime_checkable
 class MediaNormalizationJobRepository(Protocol):
