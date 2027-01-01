@@ -4,15 +4,18 @@ import json
 from contextlib import closing
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from event_media_platform.application.ports import (
     MediaNormalizationJobRepository,
 )
 from event_media_platform.domain.entities import (
     MediaAsset,
+    MediaNormalizationAttempt,
+    MediaNormalizationAttemptStatus,
     MediaNormalizationJob,
     MediaNormalizationJobStatus,
+    NormalizationJobClaim,
     NormalizationValidationReport,
 )
 from event_media_platform.infrastructure.persistence.sqlite_database import (
@@ -127,8 +130,8 @@ class SQLiteMediaNormalizationJobRepository(
         lease_token: UUID,
         claimed_at: datetime,
         lease_expires_at: datetime,
-    ) -> MediaNormalizationJob | None:
-        """Atomically claim a pending, failed, or expired processing job."""
+    ) -> NormalizationJobClaim | None:
+        """Atomically claim a job and create its processing attempt."""
         if not isinstance(job_id, UUID):
             raise TypeError("job_id debe ser UUID")
         if not isinstance(lease_token, UUID):
@@ -169,18 +172,54 @@ class SQLiteMediaNormalizationJobRepository(
                     MediaNormalizationJobStatus.PENDING,
                     MediaNormalizationJobStatus.FAILED,
                 )
+                expired_attempt = None
 
                 if status is MediaNormalizationJobStatus.PROCESSING:
                     current_expiration = datetime.fromisoformat(
                         row["lease_expires_at"]
                     )
                     eligible = current_expiration <= claimed_at
+                    if eligible:
+                        expired_attempt = connection.execute(
+                            """
+                            SELECT *
+                            FROM media_normalization_attempts
+                            WHERE job_id = ? AND lease_token = ?
+                            """,
+                            (str(job_id), row["lease_token"]),
+                        ).fetchone()
+                        if expired_attempt is None:
+                            raise RuntimeError(
+                                "No existe el intento asociado al lease vencido"
+                            )
 
                 if not eligible:
                     connection.commit()
                     return None
 
-                connection.execute(
+                if expired_attempt is not None:
+                    expiration_text = expired_attempt["lease_expires_at"]
+                    cursor = connection.execute(
+                        """
+                        UPDATE media_normalization_attempts
+                        SET status = ?, finished_at = ?
+                        WHERE id = ? AND status = ?
+                        """,
+                        (
+                            MediaNormalizationAttemptStatus.LEASE_EXPIRED.value,
+                            expiration_text,
+                            expired_attempt["id"],
+                            MediaNormalizationAttemptStatus.PROCESSING.value,
+                        ),
+                    )
+                    if cursor.rowcount != 1:
+                        raise RuntimeError(
+                            "No se pudo cerrar el intento cuyo lease vencio"
+                        )
+
+                attempt_number = row["attempt_count"] + 1
+
+                cursor = connection.execute(
                     """
                     UPDATE media_normalization_jobs
                     SET status = ?,
@@ -203,6 +242,44 @@ class SQLiteMediaNormalizationJobRepository(
                         str(job_id),
                     ),
                 )
+                if cursor.rowcount != 1:
+                    raise RuntimeError(
+                        "No se pudo actualizar el trabajo reclamado"
+                    )
+
+                attempt = MediaNormalizationAttempt(
+                    id=uuid4(),
+                    job_id=job_id,
+                    attempt_number=attempt_number,
+                    lease_token=lease_token,
+                    started_at=claimed_at,
+                    lease_expires_at=lease_expires_at,
+                    status=MediaNormalizationAttemptStatus.PROCESSING,
+                )
+
+                connection.execute(
+                    """
+                    INSERT INTO media_normalization_attempts (
+                        id,
+                        job_id,
+                        attempt_number,
+                        lease_token,
+                        started_at,
+                        lease_expires_at,
+                        status
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(attempt.id),
+                        str(attempt.job_id),
+                        attempt.attempt_number,
+                        str(attempt.lease_token),
+                        attempt.started_at.isoformat(),
+                        attempt.lease_expires_at.isoformat(),
+                        attempt.status.value,
+                    ),
+                )
 
                 updated_row = connection.execute(
                     """
@@ -213,7 +290,10 @@ class SQLiteMediaNormalizationJobRepository(
                     (str(job_id),),
                 ).fetchone()
 
-                result = self._job_from_row(updated_row)
+                result = NormalizationJobClaim(
+                    self._job_from_row(updated_row),
+                    attempt,
+                )
                 connection.commit()
                 return result
             except Exception:
@@ -227,6 +307,8 @@ class SQLiteMediaNormalizationJobRepository(
         validation_report: NormalizationValidationReport,
         finished_at: datetime,
         storage_key: str,
+        size_bytes: int,
+        sha256: str,
     ) -> bool:
         """Atomically persist a derived asset and complete its current job."""
         if not isinstance(job_id, UUID):
@@ -249,6 +331,17 @@ class SQLiteMediaNormalizationJobRepository(
             raise ValueError(
                 "storage_key no puede estar vacía ni tener espacios externos"
             )
+        if isinstance(size_bytes, bool) or not isinstance(size_bytes, int):
+            raise TypeError("size_bytes debe ser int")
+        if size_bytes < 0:
+            raise ValueError("size_bytes no puede ser negativo")
+        if not isinstance(sha256, str):
+            raise TypeError("sha256 debe ser str")
+        if len(sha256) != 64 or any(
+            character not in "0123456789abcdefABCDEF"
+            for character in sha256
+        ):
+            raise ValueError("sha256 debe contener exactamente 64 caracteres hexadecimales")
         if finished_at.tzinfo is None or finished_at.utcoffset() is None:
             raise ValueError("finished_at debe incluir zona horaria")
 
@@ -430,6 +523,35 @@ class SQLiteMediaNormalizationJobRepository(
                     ],
                 )
 
+                attempt_cursor = connection.execute(
+                    """
+                    UPDATE media_normalization_attempts
+                    SET status = ?,
+                        finished_at = ?,
+                        storage_key = ?,
+                        size_bytes = ?,
+                        sha256 = ?,
+                        validation_report_json = ?
+                    WHERE job_id = ?
+                      AND lease_token = ?
+                      AND status = ?
+                    """,
+                    (
+                        MediaNormalizationAttemptStatus.COMPLETED.value,
+                        finished_at.isoformat(),
+                        storage_key,
+                        size_bytes,
+                        sha256,
+                        report_json,
+                        str(job_id),
+                        str(lease_token),
+                        MediaNormalizationAttemptStatus.PROCESSING.value,
+                    ),
+                )
+                if attempt_cursor.rowcount != 1:
+                    connection.rollback()
+                    return False
+
                 connection.commit()
                 return True
             except Exception:
@@ -512,8 +634,35 @@ class SQLiteMediaNormalizationJobRepository(
                     ),
                 )
 
+                if cursor.rowcount != 1:
+                    connection.rollback()
+                    return False
+
+                attempt_cursor = connection.execute(
+                    """
+                    UPDATE media_normalization_attempts
+                    SET status = ?,
+                        finished_at = ?,
+                        failure_reason = ?
+                    WHERE job_id = ?
+                      AND lease_token = ?
+                      AND status = ?
+                    """,
+                    (
+                        MediaNormalizationAttemptStatus.FAILED.value,
+                        finished_at.isoformat(),
+                        failure_reason,
+                        str(job_id),
+                        str(lease_token),
+                        MediaNormalizationAttemptStatus.PROCESSING.value,
+                    ),
+                )
+                if attempt_cursor.rowcount != 1:
+                    connection.rollback()
+                    return False
+
                 connection.commit()
-                return cursor.rowcount == 1
+                return True
             except Exception:
                 connection.rollback()
                 raise

@@ -259,6 +259,57 @@ CREATE TABLE IF NOT EXISTS media_normalization_jobs (
     )
 );
 
+CREATE TABLE IF NOT EXISTS media_normalization_attempts (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    attempt_number INTEGER NOT NULL CHECK (attempt_number > 0),
+    lease_token TEXT NOT NULL UNIQUE,
+    started_at TEXT NOT NULL,
+    lease_expires_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL CHECK (
+        status IN ('PROCESSING', 'COMPLETED', 'FAILED', 'LEASE_EXPIRED')
+    ),
+    failure_reason TEXT,
+    storage_key TEXT,
+    size_bytes INTEGER CHECK (size_bytes IS NULL OR size_bytes >= 0),
+    sha256 TEXT,
+    validation_report_json TEXT,
+
+    UNIQUE (job_id, attempt_number),
+
+    CHECK (
+        (storage_key IS NULL AND size_bytes IS NULL AND sha256 IS NULL)
+        OR
+        (storage_key IS NOT NULL AND length(trim(storage_key)) > 0
+         AND size_bytes IS NOT NULL
+         AND sha256 IS NOT NULL AND length(sha256) = 64
+         AND sha256 NOT GLOB '*[^0-9a-fA-F]*')
+    ),
+
+    CHECK (
+        (status = 'PROCESSING' AND finished_at IS NULL
+         AND failure_reason IS NULL AND validation_report_json IS NULL)
+        OR
+        (status = 'COMPLETED' AND finished_at IS NOT NULL
+         AND failure_reason IS NULL AND validation_report_json IS NOT NULL
+         AND storage_key IS NOT NULL)
+        OR
+        (status = 'FAILED' AND finished_at IS NOT NULL
+         AND failure_reason IS NOT NULL AND validation_report_json IS NULL)
+        OR
+        (status = 'LEASE_EXPIRED' AND finished_at IS NOT NULL
+         AND validation_report_json IS NULL)
+    ),
+
+    FOREIGN KEY (job_id)
+        REFERENCES media_normalization_jobs(id)
+        ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS ix_media_normalization_attempts_job
+    ON media_normalization_attempts (job_id, attempt_number);
+
 CREATE INDEX IF NOT EXISTS ix_media_normalization_jobs_status
     ON media_normalization_jobs (status);
 

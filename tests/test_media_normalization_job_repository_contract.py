@@ -8,6 +8,7 @@ from event_media_platform.application.ports import (
 from event_media_platform.domain.entities import (
     MediaAsset,
     MediaNormalizationJob,
+    NormalizationJobClaim,
     NormalizationValidationReport,
 )
 
@@ -38,7 +39,7 @@ class CompleteRepositoryContract:
         lease_token: UUID,
         claimed_at: datetime,
         lease_expires_at: datetime,
-    ) -> MediaNormalizationJob | None:
+    ) -> NormalizationJobClaim | None:
         return None
 
     def complete(
@@ -49,6 +50,8 @@ class CompleteRepositoryContract:
         validation_report: NormalizationValidationReport,
         finished_at: datetime,
         storage_key: str,
+        size_bytes: int,
+        sha256: str,
     ) -> bool:
         return False
 

@@ -8,6 +8,7 @@ from event_media_platform.domain.entities import (
     MediaAsset,
     MediaNormalizationAttempt,
     MediaNormalizationJob,
+    NormalizationJobClaim,
     NormalizationValidationReport,
     NormalizationExecutionResult,
     NormalizationProfile,
@@ -362,13 +363,14 @@ class MediaNormalizationJobRepository(Protocol):
         lease_token: UUID,
         claimed_at: datetime,
         lease_expires_at: datetime,
-    ) -> MediaNormalizationJob | None:
+    ) -> NormalizationJobClaim | None:
         """Claim an eligible job and return its updated state.
 
         PENDING and FAILED jobs are eligible. PROCESSING jobs are eligible only
         when their current lease has expired at claimed_at. A successful claim
-        increments attempt_count and replaces the lease token. Otherwise,
-        return None without changing the job.
+        increments attempt_count, creates its attempt record, and returns
+        both records as one claim. Otherwise, return None without changing
+        either record.
         """
         ...
 
@@ -380,6 +382,8 @@ class MediaNormalizationJobRepository(Protocol):
         validation_report: NormalizationValidationReport,
         finished_at: datetime,
         storage_key: str,
+        size_bytes: int,
+        sha256: str,
     ) -> bool:
         """Complete a job only when the supplied lease is still current.
 
@@ -388,9 +392,9 @@ class MediaNormalizationJobRepository(Protocol):
         The report must describe that exact profile version.
 
         Implementations must persist the derived asset, its storage key, its
-        derivation and the completed job atomically. Return False for an
-        obsolete lease or a job that is no longer PROCESSING. Invalid result
-        data must raise an error.
+        derivation, the completed job and its attempt metadata atomically.
+        Return False for an obsolete lease or a job that is no longer
+        PROCESSING. Invalid result data must raise an error.
         """
         ...
 
@@ -403,7 +407,8 @@ class MediaNormalizationJobRepository(Protocol):
     ) -> bool:
         """Fail a job only when the supplied lease is still current.
 
-        Release the lease and record the failure. Return False for an obsolete
-        lease or a job that is no longer PROCESSING.
+        Release the lease and record the failure on both the job and its
+        current attempt atomically. Return False for an obsolete lease or a job
+        that is no longer PROCESSING.
         """
         ...

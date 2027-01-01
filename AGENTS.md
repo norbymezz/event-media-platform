@@ -169,3 +169,109 @@ pushes ni otras operaciones de publicación sin autorización expresa.
 - Verificar el salto de línea final, la codificación, el BOM y los finales de línea.
 - Comparar el resultado con el original y revisar que el diff contenga exclusivamente los cambios previstos.
 - Ejecutar `git diff --check` y no considerar terminada la edición hasta revisar el diff.
+
+## 8. Protocolo operativo de trabajo
+
+Este protocolo establece el orden obligatorio para ejecutar tareas de
+desarrollo. Complementa las reglas anteriores y evita que la preparacion
+de cambios se mezcle con su escritura.
+
+### 8.1. Inicio y delimitacion de cada tarea
+
+1. Leer estas instrucciones completas antes de trabajar.
+2. Identificar la rama, el commit base y el estado de Git.
+3. Identificar los archivos involucrados y los archivos ajenos que deben
+   permanecer intactos.
+4. Determinar el objetivo concreto y el alcance de la tarea.
+5. No repetir inspecciones que sigan vigentes y cuya informacion no haya
+   cambiado.
+
+### 8.2. Analisis funcional y tecnico
+
+Antes de preparar modificaciones:
+
+1. Inspeccionar la implementacion actual y sus dependencias relevantes.
+2. Revisar los contratos, interfaces, llamadas y pruebas afectadas.
+3. Definir el comportamiento esperado, incluidos los casos limite.
+4. Identificar compatibilidad, invariantes y posibles efectos secundarios.
+5. Definir las pruebas que demostraran que el cambio es correcto.
+6. Enumerar los archivos que se modificaran y justificar cada uno.
+
+No escribir codigo mientras el comportamiento esperado o el alcance
+del cambio sigan siendo ambiguos.
+
+### 8.3. Preparacion inmutable del parche
+
+1. Capturar los bytes originales de todos los archivos afectados.
+2. Preparar todos los cambios sobre copias de trabajo independientes.
+3. Calcular todas las anclas, posiciones y limites sobre el contenido
+   original, nunca sobre una version que ya haya recibido modificaciones.
+4. Exigir una coincidencia exacta por cada ancla.
+5. Comprobar que los intervalos de reemplazo no se solapan.
+6. Cuando se utilicen offsets, aplicar los reemplazos en orden inverso
+   de posicion sobre una copia del original.
+7. Para archivos nuevos, comprobar que el destino no existe.
+8. Validar referencias, imports, firmas, variables, argumentos, indices,
+   delimitadores, consultas SQL y dependencias introducidas.
+9. Descartar por completo la preparacion si falla cualquier validacion.
+   Reconstruirla desde los bytes originales, nunca desde un estado parcial.
+
+### 8.4. Simulacion y revision previa
+
+Antes de habilitar la escritura:
+
+1. Generar el diff completo de todos los archivos afectados.
+2. Comprobar que cada diferencia corresponde al objetivo definido.
+3. Revisar el resultado semantico, no solamente su sintaxis.
+4. Verificar que no se hayan desplazado posiciones, perdido bloques,
+   duplicado imports ni alterado contenido ajeno.
+5. Revisar integralmente los comandos y scripts que se entregaran.
+6. Confirmar que todas las validaciones previas finalizaron correctamente.
+
+Si no se puede explicar y justificar cada cambio del diff, no escribir.
+
+### 8.5. Escritura controlada
+
+1. Escribir solamente despues de superar todas las etapas anteriores.
+2. Si hay varios archivos, preparar y validar todos antes de escribir
+   cualquiera.
+3. No mezclar descubrimiento, preparacion y escritura en un mismo proceso
+   que pueda continuar despues de una validacion fallida.
+4. Si ocurre un error durante la escritura, restaurar los bytes originales
+   de los archivos afectados por esa operacion.
+5. No encadenar correcciones sobre un estado parcial o incierto.
+
+### 8.6. Verificacion y pruebas
+
+Despues de escribir:
+
+1. Volver a inspeccionar los archivos en modo binario.
+2. Verificar codificacion, BOM, finales de linea, tamanos y hashes.
+3. Revisar el diff completo y ejecutar git diff --check.
+4. Ejecutar primero las pruebas directamente afectadas.
+5. Si pasan, ejecutar la suite correspondiente al alcance del cambio.
+6. Confirmar que no se modificaron archivos ajenos al trabajo.
+7. No declarar terminado el cambio mientras exista una verificacion
+   pendiente o un resultado sin explicar.
+
+Si una prueba falla, identificar si el origen es la implementacion,
+el contrato, el entorno o la propia prueba. Preparar la correccion desde
+una fuente verificada y repetir los controles correspondientes.
+
+### 8.7. Registro y evaluacion del procedimiento
+
+Al finalizar cada tarea, informar:
+
+- Cantidad de comandos o parches ejecutados.
+- Cantidad de ejecuciones fallidas que requirieron correccion.
+- Cantidad maxima de errores consecutivos antes de completar la tarea.
+- Causa de cada error y etapa en la que se produjo.
+- Resultado final de las verificaciones y pruebas.
+
+No ocultar ni contabilizar como exitoso un intento que haya requerido
+correcciones para poder completarse.
+
+Evaluar periodicamente si disminuyen los errores consecutivos y las
+intervenciones necesarias. Si el procedimiento no mejora esos resultados,
+reconsiderar la modalidad de edicion y volver a la modificacion manual
+guiada, archivo por archivo.

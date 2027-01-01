@@ -9,6 +9,8 @@ from event_media_platform.domain.entities import (
     MediaAsset,
     MediaNormalizationJob,
     MediaNormalizationJobStatus,
+    MediaNormalizationAttemptStatus,
+    NormalizationJobClaim,
     MediaTechnicalMetadata,
     NormalizationCheck,
     NormalizationCheckStatus,
@@ -25,6 +27,9 @@ from event_media_platform.infrastructure.persistence.sqlite_media_asset_reposito
 from event_media_platform.infrastructure.persistence.sqlite_media_normalization_job_repository import (
     SQLiteMediaNormalizationJobRepository,
 )
+from event_media_platform.infrastructure.persistence.sqlite_media_normalization_attempt_repository import (
+    SQLiteMediaNormalizationAttemptRepository,
+)
 
 
 class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
@@ -38,6 +43,7 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
 
         self.asset_repository = SQLiteMediaAssetRepository(self.database)
         self.repository = SQLiteMediaNormalizationJobRepository(self.database)
+        self.attempt_repository = SQLiteMediaNormalizationAttemptRepository(self.database)
         self.original_asset = MediaAsset(
             id=uuid4(),
             provenance="spectator_upload",
@@ -174,16 +180,39 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             lease_expires_at,
         )
 
-        self.assertIsNotNone(claimed)
-        self.assertEqual(claimed.status, MediaNormalizationJobStatus.PROCESSING)
-        self.assertEqual(claimed.attempt_count, 1)
-        self.assertEqual(claimed.lease_token, token)
-        self.assertEqual(claimed.started_at, claimed_at)
-        self.assertEqual(claimed.updated_at, claimed_at)
-        self.assertEqual(claimed.lease_expires_at, lease_expires_at)
+        self.assertIsInstance(claimed, NormalizationJobClaim)
         self.assertEqual(
-            claimed.derived_media_asset_id,
+            claimed.job.status,
+            MediaNormalizationJobStatus.PROCESSING,
+        )
+        self.assertEqual(claimed.job.attempt_count, 1)
+        self.assertEqual(claimed.job.lease_token, token)
+        self.assertEqual(claimed.job.started_at, claimed_at)
+        self.assertEqual(claimed.job.updated_at, claimed_at)
+        self.assertEqual(claimed.job.lease_expires_at, lease_expires_at)
+        self.assertEqual(
+            claimed.job.derived_media_asset_id,
             job.derived_media_asset_id,
+        )
+
+        self.assertEqual(
+            claimed.attempt.status,
+            MediaNormalizationAttemptStatus.PROCESSING,
+        )
+        self.assertEqual(claimed.attempt.attempt_number, 1)
+        self.assertEqual(claimed.attempt.lease_token, token)
+        self.assertEqual(claimed.attempt.started_at, claimed_at)
+        self.assertEqual(
+            claimed.attempt.lease_expires_at,
+            lease_expires_at,
+        )
+        self.assertEqual(
+            self.attempt_repository.get(claimed.attempt.id),
+            claimed.attempt,
+        )
+        self.assertEqual(
+            self.attempt_repository.get_by_job(job.id),
+            (claimed.attempt,),
         )
 
     def test_claim_rejects_processing_job_with_unexpired_lease(self) -> None:
@@ -219,63 +248,116 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
         first_token = uuid4()
         first_claimed_at = self.now + timedelta(seconds=1)
         expiration = first_claimed_at + timedelta(minutes=5)
-        self.repository.claim(
+        first_claim = self.repository.claim(
             job.id,
             first_token,
             first_claimed_at,
             expiration,
         )
+        self.assertIsNotNone(first_claim)
 
         second_token = uuid4()
         second_claimed_at = expiration
         second_expiration = second_claimed_at + timedelta(minutes=5)
-        reclaimed = self.repository.claim(
+        second_claim = self.repository.claim(
             job.id,
             second_token,
             second_claimed_at,
             second_expiration,
         )
 
-        self.assertIsNotNone(reclaimed)
-        self.assertEqual(reclaimed.status, MediaNormalizationJobStatus.PROCESSING)
-        self.assertEqual(reclaimed.attempt_count, 2)
-        self.assertEqual(reclaimed.lease_token, second_token)
-        self.assertEqual(reclaimed.started_at, second_claimed_at)
-        self.assertEqual(reclaimed.updated_at, second_claimed_at)
+        self.assertIsInstance(second_claim, NormalizationJobClaim)
+        self.assertEqual(second_claim.job.attempt_count, 2)
+        self.assertEqual(second_claim.job.lease_token, second_token)
+        self.assertEqual(second_claim.job.started_at, second_claimed_at)
+        self.assertEqual(second_claim.job.updated_at, second_claimed_at)
         self.assertEqual(
-            reclaimed.derived_media_asset_id,
+            second_claim.job.derived_media_asset_id,
             job.derived_media_asset_id,
+        )
+
+        expired_attempt = self.attempt_repository.get(
+            first_claim.attempt.id
+        )
+        self.assertEqual(
+            expired_attempt.status,
+            MediaNormalizationAttemptStatus.LEASE_EXPIRED,
+        )
+        self.assertEqual(expired_attempt.finished_at, expiration)
+
+        self.assertEqual(
+            second_claim.attempt.status,
+            MediaNormalizationAttemptStatus.PROCESSING,
+        )
+        self.assertEqual(second_claim.attempt.attempt_number, 2)
+        self.assertEqual(
+            self.attempt_repository.get_by_job(job.id),
+            (expired_attempt, second_claim.attempt),
         )
 
     def test_claim_retries_failed_job(self) -> None:
-        failed_at = self.now + timedelta(seconds=2)
-        job = self.make_job(
-            status=MediaNormalizationJobStatus.FAILED,
-            attempt_count=1,
-            started_at=self.now + timedelta(seconds=1),
-            finished_at=failed_at,
-            updated_at=failed_at,
-            failure_reason="Fallo de ejecución",
-        )
+        job = self.make_job()
         self.repository.create_if_absent(job)
 
-        token = uuid4()
-        claimed_at = failed_at + timedelta(seconds=1)
-        reclaimed = self.repository.claim(
+        first_token = uuid4()
+        first_claimed_at = self.now + timedelta(seconds=1)
+        first_expiration = first_claimed_at + timedelta(minutes=5)
+        first_claim = self.repository.claim(
             job.id,
-            token,
-            claimed_at,
-            claimed_at + timedelta(minutes=5),
+            first_token,
+            first_claimed_at,
+            first_expiration,
+        )
+        self.assertIsNotNone(first_claim)
+
+        failed_at = first_claimed_at + timedelta(minutes=2)
+        self.assertTrue(
+            self.repository.fail(
+                job.id,
+                first_token,
+                "First execution failed",
+                failed_at,
+            )
         )
 
-        self.assertIsNotNone(reclaimed)
-        self.assertEqual(reclaimed.attempt_count, 2)
-        self.assertEqual(reclaimed.lease_token, token)
-        self.assertIsNone(reclaimed.failure_reason)
-        self.assertIsNone(reclaimed.finished_at)
+        failed_attempt = self.attempt_repository.get(
+            first_claim.attempt.id
+        )
         self.assertEqual(
-            reclaimed.derived_media_asset_id,
+            failed_attempt.status,
+            MediaNormalizationAttemptStatus.FAILED,
+        )
+        self.assertEqual(failed_attempt.finished_at, failed_at)
+        self.assertEqual(
+            failed_attempt.failure_reason,
+            "First execution failed",
+        )
+
+        second_token = uuid4()
+        second_claimed_at = failed_at + timedelta(seconds=1)
+        second_claim = self.repository.claim(
+            job.id,
+            second_token,
+            second_claimed_at,
+            second_claimed_at + timedelta(minutes=5),
+        )
+
+        self.assertIsInstance(second_claim, NormalizationJobClaim)
+        self.assertEqual(second_claim.job.attempt_count, 2)
+        self.assertIsNone(second_claim.job.failure_reason)
+        self.assertIsNone(second_claim.job.finished_at)
+        self.assertEqual(
+            second_claim.job.derived_media_asset_id,
             job.derived_media_asset_id,
+        )
+        self.assertEqual(second_claim.attempt.attempt_number, 2)
+        self.assertEqual(
+            second_claim.attempt.status,
+            MediaNormalizationAttemptStatus.PROCESSING,
+        )
+        self.assertEqual(
+            self.attempt_repository.get_by_job(job.id),
+            (failed_attempt, second_claim.attempt),
         )
 
     def test_claim_unknown_job_returns_none(self) -> None:
@@ -294,12 +376,13 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
 
         token = uuid4()
         claimed_at = self.now + timedelta(seconds=1)
-        self.repository.claim(
+        claimed = self.repository.claim(
             job.id,
             token,
             claimed_at,
             claimed_at + timedelta(minutes=5),
         )
+        self.assertIsNotNone(claimed)
 
         finished_at = claimed_at + timedelta(minutes=2)
         result = self.repository.fail(
@@ -319,6 +402,19 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
         self.assertIsNone(failed.lease_token)
         self.assertIsNone(failed.lease_expires_at)
         self.assertIsNone(failed.validation_report)
+
+        failed_attempt = self.attempt_repository.get(
+            claimed.attempt.id
+        )
+        self.assertEqual(
+            failed_attempt.status,
+            MediaNormalizationAttemptStatus.FAILED,
+        )
+        self.assertEqual(failed_attempt.finished_at, finished_at)
+        self.assertEqual(
+            failed_attempt.failure_reason,
+            "Error de normalización",
+        )
 
     def test_fail_rejects_stale_lease_token_without_changes(self) -> None:
         job = self.make_job()
@@ -429,12 +525,13 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
 
         token = uuid4()
         claimed_at = self.now + timedelta(seconds=1)
-        self.repository.claim(
+        claimed = self.repository.claim(
             job.id,
             token,
             claimed_at,
             claimed_at + timedelta(minutes=5),
         )
+        self.assertIsNotNone(claimed)
 
         derived_asset = self.make_derived_asset(job)
         report = self.make_report(job)
@@ -447,6 +544,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             report,
             finished_at,
             "test-normalization-key-1",
+            1234,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
         self.assertTrue(result)
@@ -469,6 +568,28 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
         self.assertEqual(
             self.asset_repository.get_storage_key(derived_asset.id),
             "test-normalization-key-1",
+        )
+
+        completed_attempt = self.attempt_repository.get(
+            claimed.attempt.id
+        )
+        self.assertEqual(
+            completed_attempt.status,
+            MediaNormalizationAttemptStatus.COMPLETED,
+        )
+        self.assertEqual(completed_attempt.finished_at, finished_at)
+        self.assertEqual(
+            completed_attempt.validation_report,
+            report,
+        )
+        self.assertEqual(
+            completed_attempt.storage_key,
+            "test-normalization-key-1",
+        )
+        self.assertEqual(completed_attempt.size_bytes, 1234)
+        self.assertEqual(
+            completed_attempt.sha256,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
     def test_complete_accepts_non_compliant_report(self) -> None:
@@ -495,6 +616,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             report,
             claimed_at + timedelta(minutes=1),
             "test-normalization-key-2",
+            1234,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
         self.assertTrue(result)
@@ -534,6 +657,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_report(job),
             expiration + timedelta(minutes=1),
             "test-normalization-key-3",
+            1234,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
         self.assertFalse(result)
@@ -552,6 +677,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_report(job),
             self.now + timedelta(seconds=1),
             "test-normalization-key-4",
+            1234,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
         self.assertFalse(result)
@@ -585,6 +712,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 self.make_report(first_job),
                 first_claimed_at + timedelta(minutes=1),
                 storage_key,
+                1234,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
         )
 
@@ -622,6 +751,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 self.make_report(second_job),
                 second_claimed_at + timedelta(minutes=1),
                 storage_key,
+                1234,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
 
         self.assertEqual(self.repository.get(second_job.id), before)
@@ -665,6 +796,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                         self.make_report(job),
                         claimed_at + timedelta(minutes=1),
                         storage_key,
+                        1234,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     )
 
                 self.assertEqual(self.repository.get(job.id), before)
@@ -683,6 +816,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_report(job),
             self.now + timedelta(seconds=1),
             "test-normalization-key-5",
+            1234,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
         self.assertFalse(result)
@@ -718,6 +853,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 self.make_report(job),
                 claimed_at + timedelta(minutes=1),
                 "test-normalization-key-6",
+                1234,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
 
         self.assertEqual(self.repository.get(job.id), before)
@@ -758,6 +895,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 invalid_report,
                 claimed_at + timedelta(minutes=1),
                 "test-normalization-key-7",
+                1234,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
 
         self.assertEqual(self.repository.get(job.id), before)
@@ -787,6 +926,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
             self.make_report(job),
             expiration,
             "test-normalization-key-8",
+            1234,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
         self.assertFalse(result)
@@ -837,6 +978,8 @@ class SQLiteMediaNormalizationJobRepositoryTests(unittest.TestCase):
                 self.make_report(job),
                 claimed_at + timedelta(minutes=1),
                 "test-normalization-key-9",
+                1234,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
 
         self.assertEqual(self.repository.get(job.id), before)
