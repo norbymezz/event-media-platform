@@ -13,7 +13,12 @@ from event_media_platform.application.ports import (
     MediaIngestionRepository,
     MediaStorage,
 )
-from event_media_platform.domain.entities import MediaAsset
+from event_media_platform.domain.entities import (
+    MediaAsset,
+    MediaNormalizationJob,
+    MediaNormalizationJobStatus,
+    NormalizationProfile,
+)
 
 
 RESERVATION_DURATION = timedelta(minutes=60)
@@ -41,10 +46,12 @@ class MediaIngestionService:
         ingestion_repository: MediaIngestionRepository,
         validator: MediaContentValidator,
         storage: MediaStorage,
+        normalization_profile: NormalizationProfile,
     ) -> None:
         self._ingestion_repository = ingestion_repository
         self._validator = validator
         self._storage = storage
+        self._normalization_profile = normalization_profile
 
     def ingest(
         self,
@@ -129,11 +136,24 @@ class MediaIngestionService:
                 ),
             )
 
+        normalization_job = MediaNormalizationJob(
+            id=uuid4(),
+            original_media_asset_id=media_asset.id,
+            profile_id=self._normalization_profile.profile_id,
+            profile_version=self._normalization_profile.version,
+            derived_media_asset_id=uuid4(),
+            status=MediaNormalizationJobStatus.PENDING,
+            attempt_count=0,
+            created_at=created_at,
+            updated_at=created_at,
+        )
+
         try:
             self._ingestion_repository.complete(
                 participation_id,
                 reservation_token,
                 media_asset,
+                normalization_job,
                 str(media_asset.id),
                 datetime.now(timezone.utc),
             )

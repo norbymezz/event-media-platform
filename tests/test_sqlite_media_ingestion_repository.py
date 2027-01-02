@@ -9,7 +9,12 @@ from uuid import uuid4
 from event_media_platform.application.media_ingestion_errors import (
     MediaIngestionConflict,
 )
-from event_media_platform.domain.entities import MediaAsset, Participation
+from event_media_platform.domain.entities import (
+    MediaAsset,
+    MediaNormalizationJob,
+    MediaNormalizationJobStatus,
+    Participation,
+)
 from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
     SQLiteAuthorizationRepository,
 )
@@ -89,6 +94,22 @@ class SQLiteMediaIngestionRepositoryTests(unittest.TestCase):
             created_at=datetime.now(timezone.utc),
         )
 
+    def _make_normalization_job(
+        self,
+        asset: MediaAsset,
+    ) -> MediaNormalizationJob:
+        return MediaNormalizationJob(
+            id=uuid4(),
+            original_media_asset_id=asset.id,
+            profile_id="TEST_VIDEO",
+            profile_version="1.0",
+            derived_media_asset_id=uuid4(),
+            status=MediaNormalizationJobStatus.PENDING,
+            attempt_count=0,
+            created_at=self.now,
+            updated_at=self.now,
+        )
+
     def _grant_delivery(self, granted: bool = True) -> None:
         self.authorizations.record(
             participation_id=self.participation.id,
@@ -121,11 +142,13 @@ class SQLiteMediaIngestionRepositoryTests(unittest.TestCase):
         storage_key=None,
     ) -> None:
         asset = asset or self.asset
+        self.normalization_job = self._make_normalization_job(asset)
 
         self.repository.complete(
             participation_id=self.participation.id,
             reservation_token=token or self.token,
             media_asset=asset,
+            normalization_job=self.normalization_job,
             storage_key=storage_key or str(asset.id),
             completed_at=completed_at or self.now + timedelta(minutes=1),
         )
@@ -286,6 +309,38 @@ class SQLiteMediaIngestionRepositoryTests(unittest.TestCase):
             ).fetchone()
 
         self.assertEqual(row["storage_key"], str(self.asset.id))
+        with closing(self.database.connect()) as connection:
+            job_row = connection.execute(
+                """
+                SELECT
+                    id,
+                    original_media_asset_id,
+                    profile_id,
+                    profile_version,
+                    derived_media_asset_id,
+                    status,
+                    attempt_count,
+                    created_at,
+                    updated_at
+                FROM media_normalization_jobs
+                WHERE id = ?
+                """,
+                (str(self.normalization_job.id),),
+            ).fetchone()
+
+        self.assertIsNotNone(job_row)
+        self.assertEqual(
+            job_row["original_media_asset_id"],
+            str(self.asset.id),
+        )
+        self.assertEqual(job_row["profile_id"], "TEST_VIDEO")
+        self.assertEqual(job_row["profile_version"], "1.0")
+        self.assertEqual(job_row["status"], "PENDING")
+        self.assertEqual(job_row["attempt_count"], 0)
+        self.assertEqual(
+            job_row["created_at"],
+            job_row["updated_at"],
+        )
 
     def test_complete_rejects_revoked_authorization(self) -> None:
         self._grant_delivery(True)
@@ -401,6 +456,17 @@ class SQLiteMediaIngestionRepositoryTests(unittest.TestCase):
             self._complete()
 
         self.assertIsNone(self.media_assets.get(self.asset.id))
+        with closing(self.database.connect()) as connection:
+            job_row = connection.execute(
+                """
+                SELECT id
+                FROM media_normalization_jobs
+                WHERE id = ?
+                """,
+                (str(self.normalization_job.id),),
+            ).fetchone()
+
+        self.assertIsNone(job_row)
         self.assertEqual(
             self.participation_media.list_media_asset_ids(
                 self.participation.id

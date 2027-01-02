@@ -200,6 +200,7 @@ class MediaIngestionRepository(Protocol):
         participation_id: UUID,
         reservation_token: UUID,
         media_asset: MediaAsset,
+        normalization_job: MediaNormalizationJob,
         storage_key: str,
         completed_at: datetime,
     ) -> None:
@@ -210,6 +211,8 @@ class MediaIngestionRepository(Protocol):
         - The participation is still current.
         - The latest individual delivery authorization is granted.
         - No other SPECTATOR_UPLOAD original is associated with the participation.
+        - Persist the normalization job as PENDING, linked to the original
+          asset and the exact immutable profile version.
 
         Raise MediaIngestionConflict if any precondition is no longer valid.
         """

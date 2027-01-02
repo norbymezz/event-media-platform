@@ -10,13 +10,13 @@ Este documento es la fuente de referencia para el estado vigente del proyecto: f
 
 La plataforma dispone de un circuito funcional para registrar participaciones de espectadores, gestionar autorizaciones, recibir y almacenar archivos audiovisuales originales y permitir su entrega individual bajo autorización.
 
-La normalización audiovisual cuenta con componentes de dominio, evaluación, ejecución mediante FFmpeg, persistencia de perfiles, trabajos e intentos, y un worker de aplicación capaz de ejecutar trabajos identificados mediante reclamación transaccional y leases. La ejecución del worker todavía es explícita: no existe un mecanismo de despacho automático ni integración con el circuito de ingesta.
+La normalización audiovisual cuenta con componentes de dominio, evaluación, ejecución mediante FFmpeg, persistencia de perfiles, trabajos e intentos, y un worker de aplicación capaz de ejecutar trabajos identificados mediante reclamación transaccional y leases. El circuito de ingesta crea transaccionalmente un trabajo de normalización asociado al archivo original y al perfil versionado correspondiente. El worker puede ejecutar esos trabajos de forma explícita; todavía no existe un mecanismo de despacho automático.
 
 ## 2. Funcionalidades implementadas
 
 - Gestión de funciones, participaciones y estado de vigencia.
 - Registro de autorizaciones independientes para entrega individual y publicación, conservando el historial de decisiones.
-- Ingesta de archivos originales con reservas, validaciones, persistencia y compensación ante fallos.
+- Ingesta de archivos originales con reservas, validaciones, persistencia y compensación ante fallos, incluyendo la creación transaccional del trabajo de normalización asociado.
 - Almacenamiento de activos audiovisuales y sus metadatos técnicos.
 - Asociación entre participaciones y activos, con soporte para activos compartidos.
 - Entrega individual de originales, condicionada a la vigencia de la participación, la autorización correspondiente y la asociación del activo.
@@ -35,6 +35,7 @@ Están implementados:
 - Worker de aplicación para ejecutar un trabajo identificado, gestionar su intento y coordinar la persistencia del resultado.
 - Procesamiento mediante streams, con almacenamiento aislado de las salidas de cada intento.
 - Persistencia de trabajos con identidad por activo original y versión del perfil.
+- Integración con la ingesta: los trabajos de normalización se crean y persisten junto con el registro del archivo original y su asociación con la participación.
 - Estados de trabajo `PENDING`, `PROCESSING`, `FAILED` y `COMPLETED`.
 - Reclamación transaccional de trabajos mediante leases y tokens de ejecución.
 - Registro persistente e inmutable de intentos, con estados `PROCESSING`, `COMPLETED`, `FAILED` y `LEASE_EXPIRED`.
@@ -44,7 +45,6 @@ La persistencia permite coordinar el ciclo de vida de los trabajos. El worker ej
 
 ## 4. Integraciones pendientes
 
-- Integrar la creación y programación de trabajos de normalización con el circuito de ingesta.
 - Incorporar un mecanismo de despacho automático que seleccione y entregue trabajos pendientes al worker.
 - Definir e implementar la operación de renovación de leases si la duración de las ejecuciones lo requiere.
 - Integrar los activos derivados en el circuito de entrega.
@@ -63,14 +63,12 @@ Se incorporó localmente un mecanismo de diagnóstico de cámara activable media
 Última ejecución informada:
 
 ```text
-python -m unittest discover -s tests -v
+python -m pytest -q
 
-Ran 517 tests in 30.458s
-
-OK (skipped=1)
+542 passed, 1 skipped, 40 subtests passed in 34.41s
 ```
 
-La ejecución terminó correctamente. El resultado corresponde al estado local probado el 2027-01-02; incluye la implementación y las pruebas del worker de normalización. No implica que esos cambios locales estén incluidos en el último commit remoto.
+La ejecución terminó correctamente. El resultado corresponde al estado local probado el 2027-01-02 e incluye la integración de la ingesta con el worker de normalización, verificada mediante una prueba end-to-end con persistencia SQLite y almacenamiento local reales. No implica que esos cambios locales estén incluidos en el último commit remoto.
 
 ## 7. Documentación de referencia
 
@@ -97,5 +95,6 @@ La ejecución terminó correctamente. El resultado corresponde al estado local p
 | 2026-12-31 | Persistencia de perfiles de normalización versionados (`9f97a75`). |
 | 2027-01-01 | Registro de intentos de normalización (`d4a131b`). |
 | 2027-01-01 | Persistencia de intentos de normalización (`ecc40d0`). |
+| 2027-01-02 | Integración transaccional de la ingesta con el worker de normalización y verificación end-to-end. |
 
 Este registro contiene hitos representativos, no un duplicado del historial completo de Git.

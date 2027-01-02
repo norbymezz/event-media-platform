@@ -4,6 +4,7 @@
 import os
 from collections.abc import Mapping
 from datetime import datetime
+from fractions import Fraction
 from pathlib import Path
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from event_media_platform.application.media_delivery_service import (
 from event_media_platform.application.delivery_destination_service import (
     DeliveryDestinationService,
 )
+from event_media_platform.domain.entities import NormalizationProfile
 from event_media_platform.infrastructure.media.ffprobe_media_content_validator import (
     FFprobeMediaContentValidator,
 )
@@ -50,6 +52,9 @@ from event_media_platform.infrastructure.persistence.sqlite_delivery_destination
 )
 from event_media_platform.infrastructure.storage.local_file_media_storage import (
     LocalFileMediaStorage,
+)
+from event_media_platform.infrastructure.persistence.sqlite_normalization_profile_repository import (
+    SQLiteNormalizationProfileRepository,
 )
 from event_media_platform.presentation.web.app import create_app
 
@@ -168,6 +173,23 @@ def create_app_from_environment(
     database = SQLiteDatabase(database_path)
     database.initialize()
 
+    normalization_profile = NormalizationProfile(
+        profile_id="CANONICAL_VIDEO",
+        version="1.0",
+        container="mp4",
+        video_codec="h264",
+        pixel_format="yuv420p",
+        bit_depth=8,
+        max_width=1920,
+        max_height=1080,
+        max_frame_rate=Fraction(30, 1),
+        audio_codec="aac",
+        audio_sample_rate_hz=48000,
+    )
+
+    normalization_profiles = SQLiteNormalizationProfileRepository(database)
+    normalization_profiles.create_if_absent(normalization_profile)
+
     functions = SQLiteFunctionRepository(database)
     functions.provision(
         function_id=function_id,
@@ -202,6 +224,7 @@ def create_app_from_environment(
             ffprobe_executable=ffprobe_executable,
         ),
         storage=media_storage,
+        normalization_profile=normalization_profile,
     )
 
     media_delivery_service = MediaDeliveryService(

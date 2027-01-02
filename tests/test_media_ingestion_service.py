@@ -3,6 +3,7 @@ import unittest
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
+from fractions import Fraction
 
 from event_media_platform.application.media_ingestion_errors import (
     MediaIngestionConflict,
@@ -10,6 +11,10 @@ from event_media_platform.application.media_ingestion_errors import (
 from event_media_platform.application.media_ingestion_service import (
     MediaIngestionError,
     MediaIngestionService,
+)
+from event_media_platform.domain.entities import (
+    MediaNormalizationJobStatus,
+    NormalizationProfile,
 )
 
 
@@ -19,6 +24,7 @@ class FakeMediaIngestionRepository:
     def __init__(self):
         self.reservations = {}
         self.assets = {}
+        self.normalization_jobs = {}
         self.calls = []
         self.reserve_error = None
         self.complete_error = None
@@ -45,6 +51,7 @@ class FakeMediaIngestionRepository:
         participation_id,
         reservation_token,
         media_asset,
+        normalization_job,
         storage_key,
         completed_at,
     ):
@@ -54,6 +61,7 @@ class FakeMediaIngestionRepository:
                 participation_id,
                 reservation_token,
                 media_asset.id,
+                normalization_job,
                 storage_key,
             )
         )
@@ -65,6 +73,7 @@ class FakeMediaIngestionRepository:
             raise MediaIngestionConflict("Reservation mismatch")
 
         self.assets[media_asset.id] = media_asset
+        self.normalization_jobs[normalization_job.id] = normalization_job
         del self.reservations[participation_id]
 
     def release(self, participation_id, reservation_token):
@@ -142,10 +151,23 @@ class MediaIngestionServiceTests(unittest.TestCase):
         self.validator = FakeMediaContentValidator()
         self.storage = FakeMediaStorage()
 
+        self.normalization_profile = NormalizationProfile(
+            profile_id="TEST_VIDEO",
+            version="1.0",
+            container="mp4",
+            video_codec="h264",
+            pixel_format="yuv420p",
+            bit_depth=8,
+            max_width=1920,
+            max_height=1080,
+            max_frame_rate=Fraction(30, 1),
+        )
+
         self.service = MediaIngestionService(
             ingestion_repository=self.repository,
             validator=self.validator,
             storage=self.storage,
+            normalization_profile=self.normalization_profile,
         )
 
     def test_ingests_and_confirms_original_video(self):
@@ -178,7 +200,37 @@ class MediaIngestionServiceTests(unittest.TestCase):
         self.assertEqual(reserve_call[0], "reserve")
         self.assertEqual(complete_call[0], "complete")
         self.assertEqual(complete_call[3], media_asset.id)
-        self.assertEqual(complete_call[4], str(media_asset.id))
+        self.assertEqual(complete_call[5], str(media_asset.id))
+
+        normalization_job = complete_call[4]
+
+        self.assertEqual(
+            self.repository.normalization_jobs[normalization_job.id],
+            normalization_job,
+        )
+        self.assertEqual(
+            normalization_job.original_media_asset_id,
+            media_asset.id,
+        )
+        self.assertEqual(
+            normalization_job.profile_id,
+            self.normalization_profile.profile_id,
+        )
+        self.assertEqual(
+            normalization_job.profile_version,
+            self.normalization_profile.version,
+        )
+        self.assertEqual(
+            normalization_job.status,
+            MediaNormalizationJobStatus.PENDING,
+        )
+        self.assertEqual(normalization_job.attempt_count, 0)
+        self.assertEqual(
+            normalization_job.created_at,
+            normalization_job.updated_at,
+        )
+        self.assertIsNone(normalization_job.started_at)
+        self.assertIsNone(normalization_job.finished_at)
 
     def test_ingests_repositionable_stream(self):
         source = BytesIO(self.content)

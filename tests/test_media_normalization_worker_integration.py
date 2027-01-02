@@ -8,6 +8,9 @@ from fractions import Fraction
 from pathlib import Path
 from uuid import uuid4
 
+from event_media_platform.application.media_ingestion_service import (
+    MediaIngestionService,
+)
 from event_media_platform.application.media_normalization_service import (
     MediaNormalizationService,
 )
@@ -27,10 +30,26 @@ from event_media_platform.domain.entities import (
     NormalizationProfile,
     NormalizationResult,
     NormalizationValidationStatus,
+    Participation,
     VideoStreamMetadata,
 )
 from event_media_platform.infrastructure.persistence.sqlite_database import (
     SQLiteDatabase,
+)
+from event_media_platform.infrastructure.persistence.sqlite_authorization_repository import (
+    SQLiteAuthorizationRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_function_repository import (
+    SQLiteFunctionRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_media_ingestion_repository import (
+    SQLiteMediaIngestionRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_participation_media_repository import (
+    SQLiteParticipationMediaRepository,
+)
+from event_media_platform.infrastructure.persistence.sqlite_participation_repository import (
+    SQLiteParticipationRepository,
 )
 from event_media_platform.infrastructure.persistence.sqlite_media_asset_repository import (
     SQLiteMediaAssetRepository,
@@ -85,6 +104,13 @@ class DeterministicMediaNormalizer:
                 output_metadata=self.output_metadata,
             ),
         )
+
+
+class AcceptingMediaContentValidator:
+    """Validador determinista para las pruebas de integración."""
+
+    def validate_stream(self, source) -> None:
+        source.read()
 
 
 class MediaNormalizationWorkerIntegrationTests(unittest.TestCase):
@@ -507,6 +533,184 @@ class MediaNormalizationWorkerIntegrationTests(unittest.TestCase):
         self.assertEqual(
             attempts[0].validation_report.status,
             NormalizationValidationStatus.NON_COMPLIANT,
+        )
+
+    def test_ingested_media_is_normalized_by_worker_end_to_end(
+        self,
+    ) -> None:
+        function_id = uuid4()
+        function_repository = SQLiteFunctionRepository(self.database)
+
+        function_repository.provision(
+            function_id=function_id,
+            show_script_id=str(uuid4()),
+            scheduled_at=datetime(
+                2030, 1, 1, 20, 0, tzinfo=timezone.utc
+            ),
+            table_references=("Mesa 1",),
+        )
+
+        participation = Participation(
+            id=uuid4(),
+            function_id=function_id,
+            browser_reference="integration-browser",
+            table_reference="Mesa 1",
+            created_at=datetime.now(timezone.utc),
+        )
+
+        participation_repository = SQLiteParticipationRepository(
+            self.database
+        )
+        self.assertTrue(
+            participation_repository.create_if_absent(participation)
+        )
+
+        authorization_repository = SQLiteAuthorizationRepository(
+            self.database
+        )
+        authorization_repository.record(
+            participation_id=participation.id,
+            purpose="INDIVIDUAL_DELIVERY",
+            granted=True,
+            recorded_at=datetime.now(timezone.utc),
+        )
+
+        participation_media_repository = (
+            SQLiteParticipationMediaRepository(self.database)
+        )
+
+        ingestion_repository = SQLiteMediaIngestionRepository(
+            self.database
+        )
+        ingestion_service = MediaIngestionService(
+            ingestion_repository=ingestion_repository,
+            validator=AcceptingMediaContentValidator(),
+            storage=self.storage,
+            normalization_profile=self.profile,
+        )
+
+        ingested_asset = ingestion_service.ingest(
+            participation.id,
+            self.original_content,
+        )
+
+        # La ingesta debe persistir el original y su asociación.
+        persisted_original = self.assets.get(ingested_asset.id)
+
+        self.assertIsNotNone(persisted_original)
+        self.assertEqual(
+            persisted_original.provenance,
+            "SPECTATOR_UPLOAD",
+        )
+        self.assertEqual(
+            self.storage.retrieve(ingested_asset.id),
+            self.original_content,
+        )
+        self.assertEqual(
+            participation_media_repository.list_media_asset_ids(
+                participation.id
+            ),
+            [ingested_asset.id],
+        )
+
+        # El job debe existir en SQLite antes de ejecutar el worker.
+        pending_job = self.jobs.get_by_identity(
+            ingested_asset.id,
+            self.profile.profile_id,
+            self.profile.version,
+        )
+
+        self.assertIsNotNone(pending_job)
+        self.assertEqual(
+            pending_job.original_media_asset_id,
+            ingested_asset.id,
+        )
+        self.assertEqual(
+            pending_job.status,
+            MediaNormalizationJobStatus.PENDING,
+        )
+        self.assertEqual(pending_job.attempt_count, 0)
+        self.assertEqual(
+            pending_job.profile_id,
+            self.profile.profile_id,
+        )
+        self.assertEqual(
+            pending_job.profile_version,
+            self.profile.version,
+        )
+
+        # El worker utiliza un reloj posterior al de creación del job.
+        self.now = datetime.now(timezone.utc)
+
+        result = self.worker.run(pending_job.id)
+
+        self.assertEqual(
+            result.status,
+            MediaNormalizationWorkerStatus.COMPLETED,
+        )
+        self.assertEqual(result.attempt_number, 1)
+
+        completed_job = self.jobs.get(pending_job.id)
+
+        self.assertIsNotNone(completed_job)
+        self.assertEqual(
+            completed_job.status,
+            MediaNormalizationJobStatus.COMPLETED,
+        )
+        self.assertEqual(completed_job.attempt_count, 1)
+        self.assertIsNone(completed_job.lease_token)
+        self.assertIsNotNone(completed_job.validation_report)
+
+        # El derivado debe quedar persistido con su relación de origen.
+        derived_asset = self.assets.get(
+            pending_job.derived_media_asset_id
+        )
+
+        self.assertIsNotNone(derived_asset)
+        self.assertEqual(
+            derived_asset.derived_from,
+            (ingested_asset.id,),
+        )
+        self.assertEqual(
+            derived_asset.technical_metadata,
+            self.output_metadata,
+        )
+        self.assertEqual(
+            derived_asset.normalization_profile_id,
+            self.profile.profile_id,
+        )
+        self.assertEqual(
+            derived_asset.normalization_profile_version,
+            self.profile.version,
+        )
+
+        storage_key = self.assets.get_storage_key(
+            derived_asset.id
+        )
+
+        self.assertIsNotNone(storage_key)
+        self.assertEqual(
+            self.storage.retrieve_by_key(storage_key),
+            self.derived_content,
+        )
+
+        # La normalización no debe modificar ni eliminar el original.
+        self.assertEqual(
+            self.storage.retrieve(ingested_asset.id),
+            self.original_content,
+        )
+
+        attempts = self.attempts.get_by_job(pending_job.id)
+
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(
+            attempts[0].status,
+            MediaNormalizationAttemptStatus.COMPLETED,
+        )
+        self.assertEqual(attempts[0].attempt_number, 1)
+        self.assertEqual(
+            attempts[0].lease_token,
+            self.lease_token,
         )
 
 

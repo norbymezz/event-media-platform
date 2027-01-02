@@ -7,7 +7,10 @@ from event_media_platform.application.media_ingestion_errors import (
     MediaIngestionConflict,
 )
 from event_media_platform.application.ports import MediaIngestionRepository
-from event_media_platform.domain.entities import MediaAsset
+from event_media_platform.domain.entities import (
+    MediaAsset,
+    MediaNormalizationJob,
+)
 from event_media_platform.infrastructure.persistence.sqlite_database import (
     SQLiteDatabase,
 )
@@ -195,6 +198,7 @@ class SQLiteMediaIngestionRepository(MediaIngestionRepository):
         participation_id: UUID,
         reservation_token: UUID,
         media_asset: MediaAsset,
+        normalization_job: MediaNormalizationJob,
         storage_key: str,
         completed_at: datetime,
     ) -> None:
@@ -204,6 +208,25 @@ class SQLiteMediaIngestionRepository(MediaIngestionRepository):
 
         if not isinstance(media_asset, MediaAsset):
             raise TypeError("media_asset must be MediaAsset")
+        if not isinstance(normalization_job, MediaNormalizationJob):
+            raise TypeError(
+                "normalization_job must be MediaNormalizationJob"
+            )
+
+        if normalization_job.original_media_asset_id != media_asset.id:
+            raise ValueError(
+                "normalization_job must reference the ingested media asset"
+            )
+
+        if normalization_job.status.value != "PENDING":
+            raise ValueError(
+                "normalization_job must have PENDING status"
+            )
+
+        if normalization_job.attempt_count != 0:
+            raise ValueError(
+                "normalization_job must have zero attempts"
+            )
 
         if media_asset.provenance != self._SPECTATOR_PROVENANCE:
             raise ValueError(
@@ -225,6 +248,27 @@ class SQLiteMediaIngestionRepository(MediaIngestionRepository):
 
         data = media_asset_to_dict(media_asset)
         technical_metadata = data["technical_metadata"]
+        job_values = {
+            "id": str(normalization_job.id),
+            "original_media_asset_id": str(
+                normalization_job.original_media_asset_id
+            ),
+            "profile_id": normalization_job.profile_id,
+            "profile_version": normalization_job.profile_version,
+            "derived_media_asset_id": str(
+                normalization_job.derived_media_asset_id
+            ),
+            "status": normalization_job.status.value,
+            "attempt_count": normalization_job.attempt_count,
+            "created_at": normalization_job.created_at.isoformat(),
+            "updated_at": normalization_job.updated_at.isoformat(),
+            "started_at": None,
+            "finished_at": None,
+            "lease_token": None,
+            "lease_expires_at": None,
+            "failure_reason": None,
+            "validation_report_json": None,
+        }
 
         metadata_json = (
             json.dumps(
@@ -295,7 +339,45 @@ class SQLiteMediaIngestionRepository(MediaIngestionRepository):
                         data["normalization_profile_version"],
                     ),
                 )
-
+                connection.execute(
+                    """
+                    INSERT INTO media_normalization_jobs (
+                        id,
+                        original_media_asset_id,
+                        profile_id,
+                        profile_version,
+                        derived_media_asset_id,
+                        status,
+                        attempt_count,
+                        created_at,
+                        updated_at,
+                        started_at,
+                        finished_at,
+                        lease_token,
+                        lease_expires_at,
+                        failure_reason,
+                        validation_report_json
+                    )
+                    VALUES (
+                        :id,
+                        :original_media_asset_id,
+                        :profile_id,
+                        :profile_version,
+                        :derived_media_asset_id,
+                        :status,
+                        :attempt_count,
+                        :created_at,
+                        :updated_at,
+                        :started_at,
+                        :finished_at,
+                        :lease_token,
+                        :lease_expires_at,
+                        :failure_reason,
+                        :validation_report_json
+                    )
+                    """,
+                    job_values,
+                )
                 connection.executemany(
                     """
                     INSERT INTO media_asset_derivations (
