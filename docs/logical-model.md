@@ -527,7 +527,7 @@ Las relaciones N:M expresan asociaciones lógicas del dominio. Su representació
 Los siguientes aspectos requieren decisiones o integración adicionales. No deben interpretarse como funcionalidades ya implementadas:
 
 - Integración de la creación y gestión de trabajos de normalización con el flujo de ingesta.
-- Ejecución automática de trabajos mediante un worker.
+- Despacho automático de trabajos pendientes hacia el worker mediante un mecanismo de selección todavía no implementado.
 - Renovación de reservas temporales durante ejecuciones prolongadas, si los casos reales lo requieren.
 - Integración de activos derivados en los procesos de entrega individual.
 - Política completa de selección de activos para entrega, composición y publicación según su conformidad y las autorizaciones vigentes.
@@ -535,7 +535,7 @@ Los siguientes aspectos requieren decisiones o integración adicionales. No debe
 - Verificación de la captura y sus restricciones en dispositivos y navegadores móviles reales.
 - Sincronización de los registros audiovisuales individuales con el audio de consola y composición de los resultados de una función.
 
-La persistencia de perfiles, trabajos, intentos e informes ya está implementada. La ejecución automática y su integración completa con los flujos de ingesta y producción son etapas posteriores.
+La persistencia de perfiles, trabajos, intentos e informes está implementada. También está implementado un worker que ejecuta explícitamente un trabajo identificado, gestiona su intento y persiste el resultado. El despacho automático y la integración con los flujos de ingesta y producción son etapas posteriores.
 
 ## 6. Documentación complementaria
 

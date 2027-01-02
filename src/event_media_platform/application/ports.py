@@ -274,6 +274,31 @@ class MediaStorage(Protocol):
         ...
 
 
+class AttemptStorageReceipt(Protocol):
+    """Identifica el contenido almacenado por un intento."""
+
+    storage_key: str
+    size_bytes: int
+    sha256: str
+
+
+class MediaNormalizationStorage(MediaStorage, Protocol):
+    """Extiende el almacenamiento para ejecutar normalizaciones aisladas."""
+
+    def store_attempt(
+        self,
+        job_id: UUID,
+        lease_token: UUID,
+        source: BinaryIO,
+    ) -> AttemptStorageReceipt:
+        """Almacena la salida bajo una identidad exclusiva del intento."""
+        ...
+
+    def delete_by_key(self, storage_key: str) -> None:
+        """Elimina el contenido de un intento sin afectar otros archivos."""
+        ...
+
+
 class ParticipationMediaRepository(Protocol):
     def associate(
         self,

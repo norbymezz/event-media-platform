@@ -284,6 +284,129 @@ class LocalFileMediaStorageTests(unittest.TestCase):
     def test_open_read_unknown_asset_returns_none(self) -> None:
         self.assertIsNone(self.storage.open_read(uuid4()))
 
+    def test_removes_temporary_file_when_fsync_fails(self) -> None:
+        media_id = uuid4()
+
+        with patch(
+            "event_media_platform.infrastructure.storage."
+            "local_file_media_storage.os.fsync",
+            side_effect=OSError("fsync failed"),
+        ):
+            with self.assertRaisesRegex(OSError, "fsync failed"):
+                self.storage.store_stream(
+                    media_id,
+                    BytesIO(b"partial-content"),
+                )
+
+        self.assertIsNone(self.storage.retrieve(media_id))
+        self.assertEqual(list(self.root.glob("*.media")), [])
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
+
+    def test_removes_temporary_file_when_publication_fails(self) -> None:
+        media_id = uuid4()
+        operation = "rename" if os.name == "nt" else "link"
+
+        with patch(
+            f"event_media_platform.infrastructure.storage."
+            f"local_file_media_storage.os.{operation}",
+            side_effect=OSError("publication failed"),
+        ):
+            with self.assertRaisesRegex(OSError, "publication failed"):
+                self.storage.store_stream(
+                    media_id,
+                    BytesIO(b"complete-content"),
+                )
+
+        self.assertIsNone(self.storage.retrieve(media_id))
+        self.assertEqual(list(self.root.glob("*.media")), [])
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
+
+    def test_preserves_source_error_when_temporary_cleanup_fails(self) -> None:
+        class FailingSource:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def read(self, size: int) -> bytes:
+                self.calls += 1
+
+                if self.calls == 1:
+                    return b"part"
+
+                raise OSError("source interrupted")
+
+        media_id = uuid4()
+
+        with patch.object(
+            Path,
+            "unlink",
+            side_effect=PermissionError("cleanup denied"),
+        ):
+            with self.assertRaisesRegex(OSError, "source interrupted"):
+                self.storage.store_stream(
+                    media_id,
+                    FailingSource(),
+                )
+
+        self.assertIsNone(self.storage.retrieve(media_id))
+        self.assertEqual(list(self.root.glob("*.media")), [])
+
+        temporary_files = list(self.root.glob(".*.tmp"))
+        self.assertEqual(len(temporary_files), 1)
+
+        # Limpieza de la prueba usando el método original.
+        original_unlink = Path.unlink
+        original_unlink(temporary_files[0])
+
+    def test_preserves_published_file_when_temporary_cleanup_fails(
+        self,
+    ) -> None:
+        if os.name == "nt":
+            self.skipTest(
+                "Windows publica mediante rename y no conserva el temporal."
+            )
+
+        media_id = uuid4()
+        content = b"published-content"
+        original_unlink = Path.unlink
+        temporary_unlink_attempts = 0
+
+        def fail_temporary_unlink(
+            path: Path,
+            *args: object,
+            **kwargs: object,
+        ) -> None:
+            nonlocal temporary_unlink_attempts
+
+            if path.suffix == ".tmp":
+                temporary_unlink_attempts += 1
+                raise PermissionError("persistent cleanup failure")
+
+            original_unlink(path, *args, **kwargs)
+
+        with patch.object(
+            Path,
+            "unlink",
+            new=fail_temporary_unlink,
+        ):
+            receipt = self.storage.store_stream(
+                media_id,
+                BytesIO(content),
+            )
+
+        self.assertEqual(receipt.size_bytes, len(content))
+        self.assertEqual(
+            receipt.sha256,
+            hashlib.sha256(content).hexdigest(),
+        )
+        self.assertEqual(self.storage.retrieve(media_id), content)
+
+        temporary_files = list(self.root.glob(".*.tmp"))
+        self.assertEqual(len(temporary_files), 1)
+        self.assertEqual(temporary_unlink_attempts, 2)
+
+        # Limpieza de la prueba usando el método original.
+        original_unlink(temporary_files[0])
+
 
 if __name__ == "__main__":
     unittest.main()

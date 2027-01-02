@@ -2,7 +2,7 @@
 
 **Fecha de actualización:** 2027-01-02\
 **Rama:** `main`\
-**Último commit remoto:** `ecc40d0` — Persist media normalization attempts
+**Último commit remoto:** `16ac20f` — Refactor media normalization to use streams
 
 Este documento es la fuente de referencia para el estado vigente del proyecto: funcionalidades implementadas, integraciones pendientes y verificaciones realizadas. Los detalles del dominio, los contratos y las decisiones técnicas se mantienen en sus documentos especializados.
 
@@ -10,7 +10,7 @@ Este documento es la fuente de referencia para el estado vigente del proyecto: f
 
 La plataforma dispone de un circuito funcional para registrar participaciones de espectadores, gestionar autorizaciones, recibir y almacenar archivos audiovisuales originales y permitir su entrega individual bajo autorización.
 
-La normalización audiovisual cuenta con componentes de dominio, evaluación, ejecución mediante FFmpeg y persistencia de perfiles, trabajos e intentos. Sin embargo, todavía no está integrada en el circuito de ingesta ni dispone de un ejecutor automático conectado al flujo de aplicación.
+La normalización audiovisual cuenta con componentes de dominio, evaluación, ejecución mediante FFmpeg, persistencia de perfiles, trabajos e intentos, y un worker de aplicación capaz de ejecutar trabajos identificados mediante reclamación transaccional y leases. La ejecución del worker todavía es explícita: no existe un mecanismo de despacho automático ni integración con el circuito de ingesta.
 
 ## 2. Funcionalidades implementadas
 
@@ -32,18 +32,20 @@ Están implementados:
 - Evaluación de conformidad mediante criterios técnicos y un informe de validación.
 - Adaptador de normalización basado en FFmpeg y FFprobe.
 - Servicio de aplicación para ejecutar la normalización y evaluar el resultado.
+- Worker de aplicación para ejecutar un trabajo identificado, gestionar su intento y coordinar la persistencia del resultado.
+- Procesamiento mediante streams, con almacenamiento aislado de las salidas de cada intento.
 - Persistencia de trabajos con identidad por activo original y versión del perfil.
 - Estados de trabajo `PENDING`, `PROCESSING`, `FAILED` y `COMPLETED`.
 - Reclamación transaccional de trabajos mediante leases y tokens de ejecución.
 - Registro persistente e inmutable de intentos, con estados `PROCESSING`, `COMPLETED`, `FAILED` y `LEASE_EXPIRED`.
 - Persistencia del resultado, los metadatos del derivado y el informe de validación.
 
-La persistencia permite coordinar el ciclo de vida de los trabajos, pero no ejecuta por sí misma la normalización.
+La persistencia permite coordinar el ciclo de vida de los trabajos. El worker ejecuta explícitamente los trabajos identificados, pero todavía no existe un mecanismo autónomo de selección y despacho de trabajos pendientes.
 
 ## 4. Integraciones pendientes
 
 - Integrar la creación y programación de trabajos de normalización con el circuito de ingesta.
-- Incorporar un ejecutor que reclame trabajos, recupere el original y el perfil, invoque el normalizador y registre el resultado o el fallo.
+- Incorporar un mecanismo de despacho automático que seleccione y entregue trabajos pendientes al worker.
 - Definir e implementar la operación de renovación de leases si la duración de las ejecuciones lo requiere.
 - Integrar los activos derivados en el circuito de entrega.
 - Aplicar una política efectiva de disponibilidad de derivados según su conformidad. La evaluación y persistencia de resultados `COMPLIANT`, `NON_COMPLIANT` e `INDETERMINATE` no equivalen por sí mismas a una autorización de consumo.
@@ -61,13 +63,14 @@ Se incorporó localmente un mecanismo de diagnóstico de cámara activable media
 Última ejecución informada:
 
 ```text
-python -m pytest -q
+python -m unittest discover -s tests -v
 
-519 passed, 40 subtests passed
-37.42s
+Ran 517 tests in 30.458s
+
+OK (skipped=1)
 ```
 
-La ejecución terminó correctamente. El resultado corresponde al estado local probado el 2027-01-02; no implica que esos cambios locales estén incluidos en el último commit remoto.
+La ejecución terminó correctamente. El resultado corresponde al estado local probado el 2027-01-02; incluye la implementación y las pruebas del worker de normalización. No implica que esos cambios locales estén incluidos en el último commit remoto.
 
 ## 7. Documentación de referencia
 

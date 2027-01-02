@@ -42,6 +42,8 @@ Entre sus responsabilidades se encuentran:
 - Asociar activos con participaciones.
 - Gestionar destinos de entrega.
 - Crear y coordinar trabajos de normalización.
+- Ejecutar trabajos de normalización mediante un worker invocable para un trabajo identificado.
+- Gestionar la reclamación de trabajos, los intentos de ejecución y la finalización condicionada por leases.
 - Registrar los resultados del procesamiento.
 
 Los servicios utilizan contratos y repositorios para mantener separadas las reglas funcionales de los mecanismos concretos de persistencia y almacenamiento.
@@ -129,7 +131,13 @@ La normalización transforma los archivos para adecuarlos a requisitos técnicos
 
 Los perfiles definen los parámetros de transformación y se identifican mediante versiones. Los trabajos conservan su identidad, estado, intentos e informes de conformidad.
 
-La finalización técnica de un trabajo y la conformidad de su resultado son conceptos independientes. Un resultado puede conservarse para diagnóstico aunque no cumpla los requisitos esperados.
+Un worker de aplicación ejecuta un trabajo identificado explícitamente. Reclama el trabajo mediante un lease y un token de ejecución, recupera el original y el perfil correspondiente, invoca el normalizador y persiste el activo derivado junto con sus metadatos y el informe de validación. Cada ejecución queda registrada como un intento independiente.
+
+La reclamación y la finalización se coordinan transaccionalmente mediante SQLite. La finalización requiere que el lease y el token sigan siendo válidos. Si el lease se pierde o vence, el worker no debe completar el trabajo con ese intento.
+
+La invocación actual procesa un trabajo por ejecución. Todavía no existe un mecanismo autónomo de selección y despacho de trabajos pendientes, ni integración con el circuito de ingesta.
+
+La finalización técnica de un trabajo y la conformidad de su resultado son conceptos independientes. Un resultado `NON_COMPLIANT` puede persistirse aunque no cumpla los requisitos esperados.
 
 La disponibilidad de los derivados para entrega, composición o publicación depende de políticas específicas y no se deriva automáticamente de la existencia del archivo.
 
