@@ -185,6 +185,7 @@
                             <button id="video-upload-button" type="submit">Enviar video</button>
                             <p id="upload-status" role="status" aria-live="polite"></p>
                         </form>
+                        <script src="{{ url_for('static', filename='js/camera-diagnostics.js') }}"></script>
                         <script>
                             (() => {
                                 const form = document.getElementById("video-upload-form");
@@ -295,12 +296,17 @@
 
                                     try {
                                         cameraStream = await navigator.mediaDevices.getUserMedia({
-                                            audio: true,
+                                            audio: {
+                                                autoGainControl: false,
+                                                echoCancellation: false,
+                                                noiseSuppression: false
+                                            },
                                             video: {
                                                 facingMode: { ideal: "environment" }
                                             }
                                         });
 
+                                        window.cameraDiagnostics.inspectStream(cameraStream);
                                         preview.srcObject = cameraStream;
                                         preview.muted = true;
                                         preview.hidden = false;
