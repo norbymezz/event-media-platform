@@ -1,4 +1,5 @@
 from fractions import Fraction
+from typing import BinaryIO
 
 from event_media_platform.application.ports import MediaNormalizer
 from event_media_platform.domain.entities import (
@@ -32,7 +33,8 @@ class MediaNormalizationService:
 
     def normalize(
         self,
-        content: bytes,
+        source: BinaryIO,
+        destination: BinaryIO,
         profile: NormalizationProfile,
     ) -> MediaNormalizationResult:
         """Ejecuta la normalización y valida el resultado obtenido.
@@ -45,7 +47,11 @@ class MediaNormalizationService:
         if not isinstance(profile, NormalizationProfile):
             raise TypeError("profile debe ser NormalizationProfile")
 
-        execution = self._normalizer.normalize(content, profile)
+        execution = self._normalizer.normalize(
+            source,
+            destination,
+            profile,
+        )
 
         if execution.status == NormalizationExecutionStatus.FAILED:
             return MediaNormalizationResult(execution=execution)

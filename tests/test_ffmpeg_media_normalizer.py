@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from fractions import Fraction
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -107,8 +108,10 @@ class FFmpegMediaNormalizerTests(unittest.TestCase):
                 side_effect=execute,
             ),
         ):
+            destination = BytesIO()
             result = self.normalizer.normalize(
-                b"original-video-content",
+                BytesIO(b"original-video-content"),
+                destination,
                 self.profile,
             )
 
@@ -121,7 +124,7 @@ class FFmpegMediaNormalizerTests(unittest.TestCase):
 
         self.assertIsNotNone(normalized)
         self.assertEqual(
-            normalized.content,
+            destination.getvalue(),
             b"normalized-mp4-content",
         )
         self.assertEqual(
@@ -169,7 +172,8 @@ class FFmpegMediaNormalizerTests(unittest.TestCase):
             ),
         ):
             result = self.normalizer.normalize(
-                b"original-video",
+                BytesIO(b"original-video"),
+                BytesIO(),
                 self.profile,
             )
 
@@ -200,7 +204,8 @@ class FFmpegMediaNormalizerTests(unittest.TestCase):
             ),
         ):
             result = self.normalizer.normalize(
-                b"original-video",
+                BytesIO(b"original-video"),
+                BytesIO(),
                 self.profile,
             )
 
@@ -214,9 +219,47 @@ class FFmpegMediaNormalizerTests(unittest.TestCase):
         )
         self.assertIsNone(result.normalization_result)
 
+    def test_returns_failed_when_normalized_output_is_empty(self):
+        source = self.probe_data("matroska", "mpeg4")
+        destination = BytesIO()
+
+        def execute(input_path, output_path, *args):
+            output_path.write_bytes(b"")
+
+        with (
+            patch.object(
+                self.normalizer,
+                "_probe",
+                return_value=source,
+            ) as probe,
+            patch.object(
+                self.normalizer,
+                "_execute_ffmpeg",
+                side_effect=execute,
+            ),
+        ):
+            result = self.normalizer.normalize(
+                BytesIO(b"original-video"),
+                destination,
+                self.profile,
+            )
+
+        self.assertEqual(
+            result.status,
+            NormalizationExecutionStatus.FAILED,
+        )
+        self.assertIn(
+            "FFmpeg did not produce a valid output file",
+            result.failure_reason,
+        )
+        self.assertIsNone(result.normalization_result)
+        self.assertEqual(destination.getvalue(), b"")
+        probe.assert_called_once()
+
     def test_rejects_empty_content(self):
         result = self.normalizer.normalize(
-            b"",
+            BytesIO(),
+            BytesIO(),
             self.profile,
         )
 
@@ -228,7 +271,8 @@ class FFmpegMediaNormalizerTests(unittest.TestCase):
     def test_rejects_invalid_profile_type(self):
         with self.assertRaises(TypeError):
             self.normalizer.normalize(
-                b"video",
+                BytesIO(b"video"),
+                BytesIO(),
                 object(),
             )
 
@@ -320,10 +364,14 @@ class FFmpegMediaNormalizerIntegrationTests(unittest.TestCase):
             normalizer = FFmpegMediaNormalizer()
             service = MediaNormalizationService(normalizer)
 
-            result = service.normalize(
-                original_content,
-                profile,
-            )
+            normalized_content = BytesIO()
+
+            with source_path.open("rb") as source_stream:
+                result = service.normalize(
+                    source_stream,
+                    normalized_content,
+                    profile,
+                )
 
             self.assertEqual(
                 result.execution.status,
@@ -339,7 +387,7 @@ class FFmpegMediaNormalizerIntegrationTests(unittest.TestCase):
 
             normalized = result.execution.normalization_result
 
-            self.assertGreater(len(normalized.content), 0)
+            self.assertGreater(len(normalized_content.getvalue()), 0)
             self.assertEqual(
                 normalized.output_metadata.container,
                 "mp4",

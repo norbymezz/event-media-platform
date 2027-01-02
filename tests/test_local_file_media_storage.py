@@ -268,6 +268,22 @@ class LocalFileMediaStorageTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob("*.media")), [])
         self.assertEqual(list(self.root.glob(".*.tmp")), [])
 
+    def test_open_read_returns_readable_stream_for_existing_asset(self) -> None:
+        media_id = uuid4()
+        content = b"video-content"
+        self.storage.store(media_id, content)
+
+        source = self.storage.open_read(media_id)
+
+        self.assertIsNotNone(source)
+        try:
+            self.assertEqual(source.read(), content)
+        finally:
+            source.close()
+
+    def test_open_read_unknown_asset_returns_none(self) -> None:
+        self.assertIsNone(self.storage.open_read(uuid4()))
+
 
 if __name__ == "__main__":
     unittest.main()

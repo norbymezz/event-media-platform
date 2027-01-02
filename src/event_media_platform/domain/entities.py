@@ -431,19 +431,12 @@ class NormalizationProfile:
 
 @dataclass(frozen=True, slots=True)
 class NormalizationResult:
-    """Contiene el contenido normalizado y los metadatos inspeccionados."""
+    """Contiene los metadatos técnicos inspeccionados."""
 
-    content: bytes
     source_metadata: MediaTechnicalMetadata
     output_metadata: MediaTechnicalMetadata
 
     def __post_init__(self) -> None:
-        if not isinstance(self.content, bytes):
-            raise TypeError("content debe ser bytes")
-
-        if not self.content:
-            raise ValueError("content no puede estar vacío")
-
         if not isinstance(
             self.source_metadata,
             MediaTechnicalMetadata,

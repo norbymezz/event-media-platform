@@ -8,6 +8,7 @@ import tempfile
 
 from fractions import Fraction
 from pathlib import Path
+from typing import BinaryIO
 
 from event_media_platform.domain.entities import (
     AudioStreamMetadata,
@@ -66,16 +67,11 @@ class FFmpegMediaNormalizer:
 
     def normalize(
         self,
-        content: bytes,
+        source: BinaryIO,
+        destination: BinaryIO,
         profile: NormalizationProfile,
     ) -> NormalizationExecutionResult:
-        """Normaliza bytes y devuelve los metadatos de ambas versiones."""
-
-        if not isinstance(content, bytes):
-            raise TypeError("Media content must be bytes")
-
-        if not content:
-            return self._failed("Media content is empty")
+        """Normaliza un stream y escribe el resultado en otro stream."""
 
         if not isinstance(profile, NormalizationProfile):
             raise TypeError("profile must be NormalizationProfile")
@@ -88,7 +84,11 @@ class FFmpegMediaNormalizer:
                 input_path = directory / "source.media"
                 output_path = directory / "normalized.mp4"
 
-                input_path.write_bytes(content)
+                with input_path.open("wb") as input_file:
+                    source_size = self._copy_stream(source, input_file)
+
+                if source_size == 0:
+                    return self._failed("Media content is empty")
 
                 source_probe = self._probe(input_path)
                 source_metadata, video_index, audio_index = (
@@ -112,16 +112,13 @@ class FFmpegMediaNormalizer:
                 output_probe = self._probe(output_path)
                 output_metadata, _, _ = self._parse_metadata(output_probe)
 
-                normalized_content = output_path.read_bytes()
-
-                if not normalized_content:
-                    raise RuntimeError("Normalized content is empty")
-
                 result = NormalizationResult(
-                    content=normalized_content,
                     source_metadata=source_metadata,
                     output_metadata=output_metadata,
                 )
+
+                with output_path.open("rb") as output_file:
+                    self._copy_stream(output_file, destination)
 
                 return NormalizationExecutionResult(
                     status=NormalizationExecutionStatus.COMPLETED,
@@ -139,6 +136,39 @@ class FFmpegMediaNormalizer:
             json.JSONDecodeError,
         ) as error:
             return self._failed(str(error) or type(error).__name__)
+
+    @staticmethod
+    def _copy_stream(
+        source: BinaryIO,
+        destination: BinaryIO,
+        chunk_size: int = 1024 * 1024,
+    ) -> int:
+        """Copia un stream binario por bloques y maneja escrituras parciales."""
+
+        total_bytes = 0
+
+        while True:
+            chunk = source.read(chunk_size)
+
+            if not chunk:
+                break
+
+            if not isinstance(chunk, bytes):
+                raise TypeError("Binary stream must return bytes")
+
+            remaining = memoryview(chunk)
+
+            while remaining:
+                written = destination.write(remaining)
+
+                if written is None or written <= 0:
+                    raise OSError("Could not write the complete media stream")
+
+                remaining = remaining[written:]
+
+            total_bytes += len(chunk)
+
+        return total_bytes
 
     @staticmethod
     def _failed(reason: str) -> NormalizationExecutionResult:

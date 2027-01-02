@@ -1,5 +1,6 @@
 import unittest
 from fractions import Fraction
+from io import BytesIO
 from unittest.mock import Mock
 
 from event_media_platform.application.media_normalization_service import (
@@ -76,7 +77,6 @@ class TestMediaNormalizationService(unittest.TestCase):
         )
 
         self.normalization_result = NormalizationResult(
-            content=b"normalized-video-content",
             source_metadata=self.source_metadata,
             output_metadata=self.output_metadata,
         )
@@ -89,10 +89,14 @@ class TestMediaNormalizationService(unittest.TestCase):
 
         self.service = MediaNormalizationService(self.normalizer)
 
-    def normalize(self):
+    def normalize(self, profile=None):
+        self.source_stream = BytesIO(b"source-video-content")
+        self.destination_stream = BytesIO()
+
         return self.service.normalize(
-            b"source-video-content",
-            self.profile,
+            self.source_stream,
+            self.destination_stream,
+            profile or self.profile,
         )
 
     @staticmethod
@@ -116,7 +120,8 @@ class TestMediaNormalizationService(unittest.TestCase):
         self.normalize()
 
         self.normalizer.normalize.assert_called_once_with(
-            b"source-video-content",
+            self.source_stream,
+            self.destination_stream,
             self.profile,
         )
 
@@ -592,10 +597,7 @@ class TestMediaNormalizationService(unittest.TestCase):
             )
         )
 
-        result = self.service.normalize(
-            b"source-video-content",
-            profile,
-        )
+        result = self.normalize(profile)
 
         codec = self.get_check(
             result.validation_report,
@@ -630,7 +632,6 @@ class TestMediaNormalizationService(unittest.TestCase):
 
     def set_source_metadata(self, metadata):
         self.normalization_result = NormalizationResult(
-            content=self.normalization_result.content,
             source_metadata=metadata,
             output_metadata=self.normalization_result.output_metadata,
         )
@@ -638,7 +639,6 @@ class TestMediaNormalizationService(unittest.TestCase):
 
     def set_output_metadata(self, metadata):
         self.normalization_result = NormalizationResult(
-            content=self.normalization_result.content,
             source_metadata=self.normalization_result.source_metadata,
             output_metadata=metadata,
         )

@@ -239,35 +239,16 @@ class TestNormalizationResult(unittest.TestCase):
 
     def test_creates_valid_result(self):
         result = NormalizationResult(
-            content=b"normalized-video-content",
             source_metadata=self.source_metadata,
             output_metadata=self.output_metadata,
         )
 
-        self.assertEqual(result.content, b"normalized-video-content")
         self.assertEqual(result.source_metadata, self.source_metadata)
         self.assertEqual(result.output_metadata, self.output_metadata)
-
-    def test_rejects_empty_content(self):
-        with self.assertRaises(ValueError):
-            NormalizationResult(
-                content=b"",
-                source_metadata=self.source_metadata,
-                output_metadata=self.output_metadata,
-            )
-
-    def test_rejects_non_bytes_content(self):
-        with self.assertRaises(TypeError):
-            NormalizationResult(
-                content="normalized-video-content",
-                source_metadata=self.source_metadata,
-                output_metadata=self.output_metadata,
-            )
 
     def test_rejects_invalid_source_metadata(self):
         with self.assertRaises(TypeError):
             NormalizationResult(
-                content=b"normalized-video-content",
                 source_metadata=None,
                 output_metadata=self.output_metadata,
             )
@@ -275,20 +256,18 @@ class TestNormalizationResult(unittest.TestCase):
     def test_rejects_invalid_output_metadata(self):
         with self.assertRaises(TypeError):
             NormalizationResult(
-                content=b"normalized-video-content",
                 source_metadata=self.source_metadata,
                 output_metadata=None,
             )
 
     def test_is_immutable(self):
         result = NormalizationResult(
-            content=b"normalized-video-content",
             source_metadata=self.source_metadata,
             output_metadata=self.output_metadata,
         )
 
         with self.assertRaises(FrozenInstanceError):
-            result.content = b"modified"
+            result.source_metadata = None
 
 
 class TestNormalizationExecutionResult(unittest.TestCase):
@@ -320,7 +299,6 @@ class TestNormalizationExecutionResult(unittest.TestCase):
         )
 
         self.normalization_result = NormalizationResult(
-            content=b"normalized-video-content",
             source_metadata=source_metadata,
             output_metadata=output_metadata,
         )
@@ -548,7 +526,6 @@ class TestMediaNormalizationResult(unittest.TestCase):
         execution = NormalizationExecutionResult(
             status=NormalizationExecutionStatus.COMPLETED,
             normalization_result=NormalizationResult(
-                content=b"normalized-video",
                 source_metadata=MediaTechnicalMetadata(
                     container="mov",
                     duration_seconds=10,
@@ -586,7 +563,6 @@ class TestMediaNormalizationResult(unittest.TestCase):
         execution = NormalizationExecutionResult(
             status=NormalizationExecutionStatus.COMPLETED,
             normalization_result=NormalizationResult(
-                content=b"normalized-video",
                 source_metadata=MediaTechnicalMetadata(
                     container="mov",
                     duration_seconds=10,

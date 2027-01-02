@@ -168,6 +168,15 @@ class LocalFileMediaStorage:
         except FileNotFoundError:
             return None
 
+    def open_read(self, media_asset_id: UUID) -> BinaryIO | None:
+        """Abre el original para lectura binaria; el llamador lo cierra."""
+        path = self._path_for(media_asset_id)
+
+        try:
+            return path.open("rb")
+        except FileNotFoundError:
+            return None
+
     def delete(self, media_asset_id: UUID) -> None:
         """Elimina un archivo; la operación es idempotente."""
         self._path_for(media_asset_id).unlink(missing_ok=True)

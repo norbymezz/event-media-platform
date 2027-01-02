@@ -165,7 +165,8 @@ class MediaNormalizer(Protocol):
 
     def normalize(
         self,
-        content: bytes,
+        source: BinaryIO,
+        destination: BinaryIO,
         profile: NormalizationProfile,
     ) -> NormalizationExecutionResult:
         """Ejecuta la transformación y devuelve su resultado técnico."""
@@ -262,6 +263,10 @@ class MediaStorage(Protocol):
         ...
 
     def retrieve(self, media_asset_id: UUID) -> bytes | None:
+        ...
+
+    def open_read(self, media_asset_id: UUID) -> BinaryIO | None:
+        """Abre el original para lectura binaria; el llamador lo cierra."""
         ...
 
     def delete(self, media_asset_id: UUID) -> None:
